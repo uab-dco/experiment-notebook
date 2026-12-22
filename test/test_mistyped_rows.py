@@ -71,6 +71,9 @@ class Base(unittest.TestCase):
         return table.get_df(fill=False, all=True)
 
 
+# These tests change the classes of the tables in this process (mock.patch of `odd`, of compute_one_row), and the workers
+# that Windows starts (with spawn) import them again from the file, so they do not see it
+@unittest.skipIf(os.name == "nt", "changes made to the classes at run time are not seen by the workers that Windows spawns")
 class TestMistypedRows(Base):
     def test_the_odd_row_fails_the_others_are_saved_and_a_rerun_computes_only_it(self):
         df = OneText(index="i").get_df(target_indices=list(range(12)))

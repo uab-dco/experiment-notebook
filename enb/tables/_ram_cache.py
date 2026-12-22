@@ -53,7 +53,7 @@ def read() -> dict[str, Any]:
     """The model that was kept (see `merge` for its format), or an empty dict."""
     path = cache_file()
     try:
-        with open(path) as model_file:
+        with open(path, encoding="utf-8") as model_file:
             data = json.load(model_file)
         return data if isinstance(data, dict) else {}
     except (TypeError, OSError, ValueError):
@@ -64,7 +64,7 @@ def write(data: dict[str, Any]) -> None:
     """Keep this model."""
     path = cache_file()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as model_file:
+    with open(path + ".tmp", "w", encoding="utf-8") as model_file:
         json.dump(data, model_file)
     os.replace(path + ".tmp", path)
 
@@ -114,7 +114,7 @@ def _install_in_node(run: str, data: dict[str, Any], learn: bool = False) -> Non
             if not learn:
                 return
             data = merge([gate._read_json(path), data])  # pylint: disable=protected-access
-        with open(path + ".tmp", "w") as weights_file:
+        with open(path + ".tmp", "w", encoding="utf-8") as weights_file:
             json.dump(data, weights_file)
         os.replace(path + ".tmp", path)
 

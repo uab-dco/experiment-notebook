@@ -229,7 +229,7 @@ class Ini(metaclass=_Singleton):
         # The file is parsed on its own and merged only if it is valid: a rejected file has no effect at all
         parsed = configparser.ConfigParser()
         try:
-            if parsed.read(ini_path) != [ini_path]:
+            if parsed.read(ini_path, encoding="utf-8") != [ini_path]:
                 raise configparser.ParsingError("Error parsing file.")
             # Interpolation (e.g., %(name)s) is applied here, within each file. The result is escaped so that
             # a literal % in the file (written as %%) is a literal % in the merged configuration, too.

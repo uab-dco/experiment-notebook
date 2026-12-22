@@ -17,8 +17,10 @@ from unittest import mock
 
 import numpy as np
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 import enb
 from enb._console import boxes, reporting
+from main_guard import guard
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = "s3.4_performance_runs_landsat"
@@ -284,7 +286,7 @@ class TestScripts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "s1_squares.py")
             with open(path, "w", encoding="utf-8") as file:
-                file.write(SCRIPT)
+                file.write(guard(SCRIPT))
             environment = dict(os.environ, PYTHONPATH=ENB_ROOT, COLUMNS="80")
             result = subprocess.run([sys.executable, path, *args], cwd=folder, env=environment, capture_output=True,
                                     text=True, encoding="utf-8", timeout=120)

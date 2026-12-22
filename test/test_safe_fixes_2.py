@@ -19,6 +19,7 @@ import unittest
 import pandas as pd
 
 import enb
+from main_guard import guard
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -27,7 +28,7 @@ def run_python(folder, *args, text=None, timeout=600):
     """Run `python <args>` in `folder`, after writing `text` (if given) as script.py."""
     if text is not None:
         with open(os.path.join(folder, "script.py"), "w", encoding="utf-8") as file:
-            file.write(textwrap.dedent(text))
+            file.write(guard(text))
     return subprocess.run([sys.executable, *args], cwd=folder, capture_output=True, text=True, timeout=timeout,
                           env=dict(os.environ, PYTHONPATH=ENB_ROOT), check=False)
 

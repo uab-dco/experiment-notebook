@@ -49,10 +49,8 @@ def parse_hardware(output: str) -> dict[str, int] | None:
 
 def local_hardware() -> dict[str, int]:
     """The CPUs, RAM (bytes) and NVIDIA GPUs of this machine."""
-    try:
-        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (ValueError, OSError):
-        ram = 0
+    import psutil  # pylint: disable=import-outside-toplevel
+    ram = psutil.virtual_memory().total
     gpus = len(glob.glob("/dev/nvidia[0-9]*"))
     return dict(cpus=os.cpu_count() or 0, ram=ram, gpus=gpus)
 
@@ -96,7 +94,7 @@ def node_data(remote_cluster: enb.parallel._cluster.Cluster | None) -> list[dict
 def _console(hosted: bool) -> rich.console.Console:
     """The console of the boxes of `enb run`. On its own screen, the standard output goes to the transcript (see
     :mod:`enb._console.hosted`), so the box is drawn on the output that the process was started with."""
-    return rich.console.Console(file=sys.__stdout__ if hosted else None, color_system=terminal.color_system())
+    return terminal.console(file=sys.__stdout__ if hosted else None, color_system=terminal.color_system())
 
 
 class RunBox:

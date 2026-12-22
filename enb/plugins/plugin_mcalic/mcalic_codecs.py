@@ -240,7 +240,7 @@ class MCALIC_Magli(enb.compression.LosslessCodec, enb.compression.NearLosslessCo
                                         f"Input=[{invocation}].\n"
                                         f"Output=[{output}]")
 
-                    with open(glob.glob(os.path.join(tmp_extract_dir, "*.txt"))[0]) as si_file:
+                    with open(glob.glob(os.path.join(tmp_extract_dir, "*.txt"))[0], encoding="utf-8") as si_file:
                         offset = int(si_file.read())
                         assert offset >= 0
 

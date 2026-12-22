@@ -12,10 +12,10 @@ import os
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 import enb
+from main_guard import guard
 
 from test_compression_dataset import make_project as make_compression_project
 
@@ -73,7 +73,7 @@ class CohortColumnCase(unittest.TestCase):
     def run_script(self, text, *args):
         path = os.path.join(self.folder, "script.py")
         with open(path, "w", encoding="utf-8") as file:
-            file.write(textwrap.dedent(text))
+            file.write(guard(text))
         result = subprocess.run([sys.executable, path, *args], cwd=self.folder, capture_output=True, text=True,
                                 timeout=900, check=False,
                                 env=dict(os.environ, PYTHONPATH=os.pathsep.join([ENB_ROOT, TEST_DIR])))

@@ -6,6 +6,7 @@ __since__ = "2026/10/20"
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -22,12 +23,15 @@ def old_reindex_path(input_path, original_base_dir, version_base_dir, width_byte
     return reindex_path
 
 
+@unittest.skipIf(os.name == "nt", "the paths of these tests are made up, in the form of POSIX: /data has a drive on Windows")
 class TestReindexPath(unittest.TestCase):
     def table(self, original="/data/orig", version="/data/ver", width_bytes=2):
         tmp = tempfile.mkdtemp()
-        table = enb.datasets.ReindexedVersion(
-            version_base_dir=version, original_base_dir=original, width_bytes=width_bytes,
-            csv_support_path=os.path.join(tmp, "persistence_ReindexedVersion.csv"))
+        # Only the paths are looked at: nothing is written, and /data may not be writable
+        with mock.patch("os.makedirs"):
+            table = enb.datasets.ReindexedVersion(
+                version_base_dir=version, original_base_dir=original, width_bytes=width_bytes,
+                csv_support_path=os.path.join(tmp, "persistence_ReindexedVersion.csv"))
         self.addCleanup(lambda: None)
         return table
 

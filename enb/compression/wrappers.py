@@ -20,7 +20,7 @@ import numpngw
 import numpy as np
 
 import enb
-from enb import logger, tools
+from enb import _platform, logger, tools
 from enb.datasets import images
 from enb.datasets.images import load_array_bsq, dump_array_bsq
 from enb.datasets.formats.fits import astropy_fits
@@ -119,7 +119,7 @@ class WrapperCodec(AbstractCodec):
             original_path=original_path,
             compressed_path=compressed_path,
             original_file_info=original_file_info)
-        invocation = f"{self.compressor_path} {compression_params}"
+        invocation = f"{_platform.quote(self.compressor_path)} {compression_params}"
         logger.debug(f"[{self.name}] Invocation: '{invocation}'")
         try:
             logger.debug(f"[{self.name}] executing: {repr(invocation)}")
@@ -150,7 +150,7 @@ class WrapperCodec(AbstractCodec):
                 os.path.realpath(original_file_info["file_path"])).replace(
                 os.sep, "_")
             with open(os.path.join(self.output_invocation_dir, invocation_name),
-                      "w") as invocation_file:
+                      "w", encoding="utf-8") as invocation_file:
                 invocation_file.write(
                     f"Original path: {original_path}\n"
                     f"Compressed path: {compressed_path}\n"
@@ -169,7 +169,7 @@ class WrapperCodec(AbstractCodec):
             compressed_path=compressed_path,
             reconstructed_path=reconstructed_path,
             original_file_info=original_file_info)
-        invocation = f"{self.decompressor_path} {decompression_params}"
+        invocation = f"{_platform.quote(self.decompressor_path)} {decompression_params}"
         logger.debug(
             f"WrapperCodec({self.__class__.__name__}:decompress invocation={invocation}")
         try:
@@ -201,7 +201,7 @@ class WrapperCodec(AbstractCodec):
                     if original_file_info is not None \
                     else compressed_path)).replace(os.sep, "_")
             with open(os.path.join(self.output_invocation_dir, invocation_name),
-                      "w") as invocation_file:
+                      "w", encoding="utf-8") as invocation_file:
                 invocation_file.write(
                     f"Compressed path: {compressed_path}\n"
                     f"Reconstructed path: {reconstructed_path}\n"
@@ -354,7 +354,7 @@ class LittleEndianWrapper(WrapperCodec):
     def compress(self, original_path: str, compressed_path: str,
                  original_file_info: _Row | None = None) -> CompressionResults | None:
         if original_file_info["big_endian"] and original_file_info["bytes_per_sample"] > 1:
-            with tempfile.NamedTemporaryFile(
+            with _platform.temporary_file(
                     dir=options.base_tmp_dir,
                     suffix=f"-u{8 * original_file_info['bytes_per_sample']}le"
                            f"-{original_file_info['component_count']}"
@@ -385,7 +385,7 @@ class LittleEndianWrapper(WrapperCodec):
     def decompress(self, compressed_path: str, reconstructed_path: str,
                    original_file_info: _Row | None = None) -> DecompressionResults | None:
         if original_file_info["big_endian"] and original_file_info["bytes_per_sample"] > 1:
-            with tempfile.NamedTemporaryFile(
+            with _platform.temporary_file(
                     dir=options.base_tmp_dir,
                     suffix=f"-u{8 * original_file_info['bytes_per_sample']}le"
                            f"-{original_file_info['component_count']}"
@@ -444,7 +444,7 @@ class ReindexWrapper(AbstractCodec):
                     f"Trying to reindex into a {self.param_dict['width_bytes']}-byte file "
                     f"but there are {len(unique_values)} (too many) unique values.")
             side_info_path = os.path.join(tmp_dir, "side_info")
-            with open(side_info_path, "w") as side_info_file:
+            with open(side_info_path, "w", encoding="utf-8") as side_info_file:
                 side_info_file.write(json.dumps(
                     obj=dict(original_dtype=str(array.dtype),
                              unique_values=str([int(x) for x in unique_values]))))
@@ -503,7 +503,7 @@ class ReindexWrapper(AbstractCodec):
             side_info_path = os.path.join(tmp_dir, "side_info")
 
             # Read and complete the side information
-            with open(side_info_path, "r") as side_info_file:
+            with open(side_info_path, "r", encoding="utf-8") as side_info_file:
                 side_info = json.load(side_info_file)
                 unique_values = np.array(ast.literal_eval(side_info["unique_values"]))
                 original_width_bytes = int(side_info["original_dtype"][-1])
@@ -562,7 +562,7 @@ class PNGWrapperCodec(WrapperCodec):
         img = load_array_bsq(
             file_or_path=original_path, image_properties_row=original_file_info)
 
-        with tempfile.NamedTemporaryFile(suffix=".png") as tmp_file:
+        with _platform.temporary_file(suffix=".png") as tmp_file:
             numpngw.write_png(tmp_file.name, img)
             compression_results = super().compress(
                 original_path=tmp_file.name,
@@ -577,17 +577,10 @@ class PNGWrapperCodec(WrapperCodec):
 
     def decompress(self, compressed_path: str, reconstructed_path: str,
                    original_file_info: _Row | None = None) -> DecompressionResults | None:
-        with tempfile.NamedTemporaryFile(suffix=".png") as tmp_file:
+        with _platform.temporary_file(suffix=".png") as tmp_file:
             decompression_results = super().decompress(
                 compressed_path=compressed_path,
                 reconstructed_path=tmp_file.name)
-
-            invocation = f"file {tmp_file.name}"
-            status, output = subprocess.getstatusoutput(invocation)
-            if status != 0:
-                raise Exception(f"Status = {status} != 0.\n"
-                                f"Input=[{invocation}].\n"
-                                f"Output=[{output}]")
             img = imageio.imread(tmp_file.name, "png")
             img.swapaxes(0, 1)
             assert len(img.shape) in [2, 3, 4]
@@ -624,7 +617,7 @@ class PGMWrapperCodec(WrapperCodec):
         img = enb.datasets.images.load_array_bsq(
             file_or_path=original_path, image_properties_row=original_file_info)
 
-        with tempfile.NamedTemporaryFile(suffix=".pgm", mode="wb") as tmp_file:
+        with _platform.temporary_file(suffix=".pgm") as tmp_file:
             numpngw.imwrite(tmp_file.name, img)  # pylint: disable=no-member
             with open(tmp_file, "rb") as raw_file:
                 contents = raw_file.read()
@@ -650,7 +643,7 @@ class PGMWrapperCodec(WrapperCodec):
 
     def decompress(self, compressed_path: str, reconstructed_path: str,
                    original_file_info: _Row | None = None) -> DecompressionResults | None:
-        with tempfile.NamedTemporaryFile(suffix=".pgm") as tmp_file:
+        with _platform.temporary_file(suffix=".pgm") as tmp_file:
             decompression_results = super().decompress(
                 compressed_path=compressed_path,
                 reconstructed_path=tmp_file.name)
@@ -682,7 +675,7 @@ class PAMWrapperCodec(WrapperCodec):
         img = enb.datasets.images.load_array_bsq(
             file_or_path=original_path, image_properties_row=original_file_info)
 
-        with tempfile.NamedTemporaryFile(suffix=".pam", mode="wb+", dir=enb.config.options.base_tmp_dir) as tmp_file:
+        with _platform.temporary_file(suffix=".pam", dir=enb.config.options.base_tmp_dir) as tmp_file:
             write_pam(img, original_file_info["bytes_per_sample"], tmp_file.name)
 
             compression_results = super().compress(
@@ -698,7 +691,7 @@ class PAMWrapperCodec(WrapperCodec):
 
     def decompress(self, compressed_path: str, reconstructed_path: str,
                    original_file_info: _Row | None = None) -> DecompressionResults | None:
-        with tempfile.NamedTemporaryFile(suffix=".pam", mode="wb+", dir=enb.config.options.base_tmp_dir) as tmp_file:
+        with _platform.temporary_file(suffix=".pam", dir=enb.config.options.base_tmp_dir) as tmp_file:
             decompression_results = super().decompress(
                 compressed_path=compressed_path,
                 reconstructed_path=tmp_file.name)
@@ -724,7 +717,7 @@ class FITSWrapperCodec(WrapperCodec):
                  original_file_info: _Row | None = None) -> CompressionResults | None:
         img = load_array_bsq(
             file_or_path=original_path, image_properties_row=original_file_info)
-        with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
+        with _platform.temporary_file(suffix=".fits") as tmp_file:
             os.remove(tmp_file.name)
             array = img.swapaxes(0, 2)
             hdu = astropy_fits().PrimaryHDU(array)
@@ -745,7 +738,7 @@ class FITSWrapperCodec(WrapperCodec):
     def decompress(self, compressed_path: str, reconstructed_path: str,
                    original_file_info: _Row | None = None) -> DecompressionResults | None:
 
-        with tempfile.NamedTemporaryFile(suffix=".fits") as tmp_file:
+        with _platform.temporary_file(suffix=".fits") as tmp_file:
             os.remove(tmp_file.name)
             decompression_results = super().decompress(
                 compressed_path=compressed_path,

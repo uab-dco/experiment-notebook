@@ -17,6 +17,7 @@ import enb
 import enb.reports
 from enb import _console
 from enb._cli import _runbox, project
+from main_guard import guard
 
 HAS_LATEX = bool(shutil.which("latexmk") or shutil.which("pdflatex"))
 DOCUMENT = "\\documentclass{article}\\begin{document}%s\\end{document}\n"
@@ -101,6 +102,7 @@ class TestRunReports(unittest.TestCase):
 
 
 class TestStageManifests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "the stages run in a container, so enb run is not supported on Windows")
     def test_the_manifests_of_the_stages_get_the_paths_of_the_host(self):
         with tempfile.TemporaryDirectory() as root:
             folder = os.path.join(root, project.MANIFESTS_FOLDER)
@@ -129,7 +131,7 @@ class TestStageWritesManifest(unittest.TestCase):
                 with open(os.path.join(tmp, "datasets", "raw", f"f{index}.raw"), "wb") as file:
                     file.write(os.urandom(100 + index))
             with open(os.path.join(tmp, "s0_experiment.py"), "w") as file:
-                file.write(test_report.STAGE.replace('"mask*/*.raw"', '"raw/*.raw"'))
+                file.write(guard(test_report.STAGE.replace('"mask*/*.raw"', '"raw/*.raw"')))
             manifest = os.path.join(tmp, ".enb", "manifests", "s0_experiment.py.json")
             result = test_report.run_python(tmp, "s0_experiment.py")
             self.assertEqual(0, result.returncode, result.stdout[-800:] + result.stderr[-800:])
@@ -156,8 +158,8 @@ class TestReportsBox(unittest.TestCase):
         box.event("summary", "up to date", dict(result=enb.reports.ReportResult(
             name="summary", folder="/tmp/p/report/summary", status="up to date", pdfs=["/tmp/p/report/summary/main.pdf"])))
         text = _console.boxes.box_text(box.data, 110)
-        for expected in ("compress", "Reports", "paper", "report/paper/main.pdf", "slides", "building",
-                         "up to date: report/summary/main.pdf"):
+        for expected in ("compress", "Reports", "paper", os.path.join("report", "paper", "main.pdf"), "slides", "building",
+                         "up to date: " + os.path.join("report", "summary", "main.pdf")):
             self.assertIn(expected, text)
         self.assertNotIn("Current stage", text)
 

@@ -15,6 +15,7 @@ import rich.console
 
 from test_all import options  # pylint: disable=unused-import
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 import enb
 import enb._cli.project
 import enb._console.boxes as boxes
@@ -113,6 +114,7 @@ class TestStagePlan(unittest.TestCase):
                           "   ☐ 2.3            plots",
                           " ☐ 3                4 stages"], self.text_of(boxes.stage_tree(found, now=0.0)))
 
+    @unittest.skipIf(os.name == "nt", "the stages run in a container, so enb run is not supported on Windows")
     def test_the_project_path_is_given_to_the_stage_and_is_the_title_of_the_box(self):
         variables = plan.plan_variables(["s1_a.py"], "s1_a.py", "/data/exp/../exp2")
         self.assertIn("ENB_PROJECT=/data/exp2", variables)

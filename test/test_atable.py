@@ -8,6 +8,7 @@ import tempfile
 import numpy as np
 
 import enb
+from enb import _platform
 
 
 class Subclass(enb.Table):
@@ -234,7 +235,7 @@ class TestNewColumns(unittest.TestCase):
                 def column_x(self, index, row):
                     return len(str(index))
             
-            with tempfile.NamedTemporaryFile() as tmp_file:
+            with _platform.temporary_file() as tmp_file:
                 table = T(csv_support_path=tmp_file.name)
                 
                 df = table.get_df(target_indices=lines[:5])

@@ -27,7 +27,7 @@ class CheckPort(enb.experiments.ExperimentTask):
         """Check whether a given port for a given url in url_file_path is open.
         Return True if and only if a socket could be open to that url:port.
         """
-        with open(url_file_path, "r") as url_file:
+        with open(url_file_path, "r", encoding="utf-8") as url_file:
             url = url_file.readline().strip()
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as a_socket:
             a_socket.settimeout(2)

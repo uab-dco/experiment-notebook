@@ -41,6 +41,7 @@ import rich.text
 
 import enb
 from ..config import options
+from . import terminal
 from .settings import counts_text
 from .progress import COLUMN_LABEL_STYLE, ConsoleReporter, NODE_STATE_STYLES, _short_wait, format_duration, labeled_bar
 
@@ -1123,7 +1124,7 @@ def print_box(data: Mapping[str, Any], file: IO[str]) -> None:
         width = console.width if console is not None else None
         console = rich.console.Console(file=file, force_jupyter=False, force_terminal=True, width=width,
                                        color_system=terminal.color_system())
-    console = console or rich.console.Console(
+    console = console or terminal.console(
         file=file, force_jupyter=False, force_terminal=True if options.force_live_progress else None)
     console.print(box(data))
 

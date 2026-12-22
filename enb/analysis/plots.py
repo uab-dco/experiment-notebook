@@ -35,6 +35,7 @@ import re
 
 import enb
 from enb import _stages
+from enb import _platform
 from enb.config import options
 from enb.analysis import _inputs, _naming
 from enb.analysis._inputs import BOOL, DICT, LIST, NUMBER, TEXT, InputTypeError
@@ -558,7 +559,7 @@ def _check_name(name: str | None) -> str | None:
         return None
     if isinstance(name, str) and name.lower().endswith((".pdf", ".png")):
         name = name[:-4]
-    if not (isinstance(name, str) and name and os.sep not in name and name not in (".", "..")):
+    if not (isinstance(name, str) and name and "/" not in name and os.sep not in name and name not in (".", "..")):
         raise ValueError(f"The name of a plot must be a non-empty file name (no path separators), not {name!r}.")
     return name
 
@@ -1512,7 +1513,8 @@ def _inputs_of(table: Table) -> object:
     when files are added to the dataset, nor from one machine to another."""
 
     def relative(path: object) -> str:
-        return os.path.relpath(str(path), options.project_root) if os.path.isabs(str(path)) else str(path)
+        return _platform.slashes(_platform.relpath(str(path), options.project_root)
+                                 if os.path.isabs(str(path)) else str(path))
 
     dataset = getattr(table, "_dataset_given", None) or getattr(table, "dataset", None)
     if dataset is not None and hasattr(dataset, "files"):

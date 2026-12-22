@@ -120,7 +120,7 @@ class CCSDS_LDC(enb.compression.LosslessCodec, enb.compression.WrapperCodec):
         super().decompress(compressed_path=compressed_path,
                            reconstructed_path=reconstructed_path,
                            original_file_info=original_file_info)
-        with open(reconstructed_path, "r+") as rf:
+        with open(reconstructed_path, "r+", encoding="utf-8") as rf:
             rf.truncate(original_file_info["samples"]
                         * original_file_info["bytes_per_sample"])
 

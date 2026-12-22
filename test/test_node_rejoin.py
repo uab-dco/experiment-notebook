@@ -24,10 +24,15 @@ import rich.console
 import rich.text
 
 import enb
+from enb import _platform
 import enb._cli.project
 import enb.parallel
 import enb.parallel._cluster as cluster_module
 import enb.parallel._ray as ray_module
+
+
+# The head of a cluster (sshfs, sh, links under ~/.config/enb) runs on Linux, and on macOS: not on Windows
+posix_head = unittest.skipIf(os.name == "nt", "the head of a cluster is not supported on Windows")
 
 
 class World:
@@ -467,6 +472,7 @@ class TestNodesChecked(LinkTest):
 class TestLinkedPaths(LinkTest):
     """The targets of the links of the project (Cluster.node_volumes)."""
 
+    @posix_head
     def test_a_target_inside_the_project_is_the_mounted_one(self):
         target = os.path.join(os.path.realpath(self.project), "data", "real")
         volumes = self.make(mounts=[(target, "/abs/link")]).node_volumes(self.node)
@@ -475,6 +481,7 @@ class TestLinkedPaths(LinkTest):
         self.assertTrue(source.endswith("-project/data/real"), source)
         self.assertEqual("/abs/link", container_path)
 
+    @posix_head
     def test_missing_data_that_the_filter_of_the_node_excludes_is_not_needed(self):
         with tempfile.TemporaryDirectory() as outside:
             outside = os.path.realpath(outside)
@@ -495,6 +502,7 @@ class TestLinkedPaths(LinkTest):
                 self.make(node=node, mounts=[(os.path.join(outside, "other"), "/x/bin")]).node_volumes(node)
 
 
+@posix_head
 class TestProjectMount(unittest.TestCase):
     NODE = cluster_module.ClusterNode("node4", "192.0.2.2", "192.0.2.1", image_source="send")
 
@@ -573,6 +581,7 @@ class TestProjectMount(unittest.TestCase):
                 cluster_module.mount_project(self.NODE, "/home/u/proj")
 
 
+@posix_head
 class TestHeadTells(unittest.TestCase):
     def test_the_nodes_of_ray_are_written_for_enb_run(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -591,6 +600,7 @@ class TestHeadTells(unittest.TestCase):
         self.assertFalse(ray_module.project_mount_broken())  # not in a node of a cluster
 
 
+@posix_head
 class TestCommandsEnd(unittest.TestCase):
     """The function that runs the processes cannot hang a retry loop or the end of a stage."""
 
@@ -701,9 +711,9 @@ class TestHeadWait(unittest.TestCase):
         with mock.patch.dict(os.environ):
             os.environ.pop(ray_module.CLUSTER_NODES_FILE_VARIABLE, None)
             self.assertEqual([], ray_module.cluster_node_states())
-            with tempfile.NamedTemporaryFile("w", suffix=".json") as states_file:
-                json.dump([dict(name="a")], states_file)
-                states_file.flush()
+            with _platform.temporary_file(suffix=".json") as states_file:
+                with open(states_file.name, "w") as written_file:
+                    json.dump([dict(name="a")], written_file)
                 os.environ[ray_module.CLUSTER_NODES_FILE_VARIABLE] = states_file.name
                 self.assertEqual([dict(name="a")], ray_module.cluster_node_states())
 

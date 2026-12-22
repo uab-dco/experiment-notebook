@@ -90,7 +90,7 @@ def ensure_image(engine: str | None = None, say: Callable[[str], None] | None = 
         file.write(containerfile_text())
     say(f"building the image {tag} of the documents with {engine} (once per machine; its definition is in {folder})")
     result = subprocess.run([engine, "build", "-t", tag, "-f", os.path.join(folder, "Containerfile"), folder],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False)
     if result.returncode != 0:
         raise DocsImageError(f"{engine} could not build {tag}: " + "; ".join(result.stdout.strip().splitlines()[-4:]))
     remove_images(engine, keep=tag)  # the images that older definitions made are not needed any more
@@ -110,10 +110,11 @@ def run(argv: Sequence[str], project_root: str, workdir: str, engine: str | None
     # The project is mounted as it is: no `:Z`, which would relabel the whole project (with SELinux) for this container
     # alone and take it away from another one that runs at the same time (another report, or `enb run`)
     user = ["--userns=keep-id", "--security-opt", "label=disable"] if os.path.basename(engine) == "podman" \
-        else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        else (["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else [])
     command = [engine, "run", "--rm", *user, "-v", f"{project_root}:/work", "-w", os.path.join("/work", relative).replace(os.sep, "/"),
                "-e", "HOME=/tmp", tag, *argv]
-    return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout, check=False)
+    return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=timeout,
+                          check=False)
 
 
 def remove_images(engine: str | None = None, keep: str | None = None) -> list[str]:

@@ -92,7 +92,8 @@ class TestSharedFrame(unittest.TestCase):
                 self.assertLess(len(blob), 4000)
                 pd.testing.assert_frame_equal(df[["c3", "c7"]], loads(blob).read(["c3", "c7"]))
             self.assertTrue(handle.path.startswith(tempfile.gettempdir()))
-            self.assertEqual(os.stat(handle.path).st_mode & 0o777, 0o600)
+            if os.name != "nt":  # Windows has no permission bits
+                self.assertEqual(os.stat(handle.path).st_mode & 0o777, 0o600)
 
     def test_file_is_deleted_on_close_and_context_exit(self):
         shared = SharedFrame(mixed_frame(), use_ray=False)
@@ -162,14 +163,15 @@ class TestSharedFrame(unittest.TestCase):
         env = dict(os.environ, PYTHONPATH=root)
         done = subprocess.run([sys.executable, "-c", script, "exit"], env=env, capture_output=True, text=True)
         self.assertFalse(os.path.exists(done.stdout.split()[0]), done.stderr)
-        process = subprocess.Popen([sys.executable, "-c", script, "wait"], env=env, stdout=subprocess.PIPE,
-                                   text=True, start_new_session=True,  # (SIGINT is ignored in a job in the background)
-                                   preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-        path = process.stdout.readline().strip()
-        self.assertTrue(os.path.exists(path))
-        os.killpg(process.pid, signal.SIGINT)
-        process.wait(timeout=30)
-        self.assertFalse(os.path.exists(path))
+        if os.name != "nt":  # there is no Ctrl-C to send to another process on Windows
+            process = subprocess.Popen([sys.executable, "-c", script, "wait"], env=env, stdout=subprocess.PIPE,
+                                       text=True, start_new_session=True,  # (SIGINT is ignored in a job in the background)
+                                       preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+            path = process.stdout.readline().strip()
+            self.assertTrue(os.path.exists(path))
+            os.killpg(process.pid, signal.SIGINT)
+            process.wait(timeout=30)
+            self.assertFalse(os.path.exists(path))
         # SIGKILL leaves the file, the next SharedFrame removes it
         process = subprocess.Popen([sys.executable, "-c", script, "wait"], env=env, stdout=subprocess.PIPE,
                                    text=True, start_new_session=True)

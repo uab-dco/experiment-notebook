@@ -206,7 +206,7 @@ NAMES = {
             "KIND_BOOL KIND_FLOAT KIND_INT KIND_NULL KIND_STRING LEFTOVER_AGE_SECONDS LOCK_NAME MANIFEST_NAME "
             "MAX_BLOCK_BYTES ParquetStore StoreCorruptedError StoreLockedError _ARROW_TYPES _binary_to_csv_text "
             "_identity _is_null_value _log_warning _nan_valid_csv_text _nan_valid_float_array "
-            "_nan_valid_text_to_arrow _open_stores _pid_alive _release_all_writers _sigterm_to_exit "
+            "_nan_valid_text_to_arrow _open_stores _release_all_writers _sigterm_to_exit "
             "_stores_holding_lock _stringify arrow_to_frame cast_array forget_store get_open_store get_store "
             "install_sigterm_exit join_kinds pandas_dtype_name series_to_arrow with_large_types"),
     },
@@ -292,10 +292,10 @@ NAMES = {
     },
     "enb.shared_frame": {
         "enb.parallel": "SharedFrame SharedHandle",
-        "enb.parallel._shared_frame": "_FILE_PREFIX _TOKEN_KEY _arrow_column _is_list_of_numbers_column _pid_alive remove_orphaned_files",
+        "enb.parallel._shared_frame": "_FILE_PREFIX _TOKEN_KEY _arrow_column _is_list_of_numbers_column remove_orphaned_files",
     },
     "enb.tcall": {
-        "enb.tools": ("InvocationError _check_output_group _kill_group _running_groups get_status_output_time "
+        "enb.tools": ("InvocationError _check_output_group _running_groups get_status_output_time "
             "get_status_output_time_memory kill_running_calls"),
     },
 }

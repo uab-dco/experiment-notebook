@@ -12,6 +12,7 @@ import re
 import numpy as np
 import pandas as pd
 import enb
+from enb import _platform
 from enb.config import options
 
 if TYPE_CHECKING:
@@ -44,10 +45,10 @@ def get_canonical_key_path(path: str | os.PathLike) -> str:
     path = os.fspath(path)
     if not isinstance(path, str) or not path:
         return path
-    if not os.path.isabs(path) and os.path.normpath(path) == path and not path.startswith(".."):
+    if not os.path.isabs(path) and _platform.slashes(os.path.normpath(path)) == path and not path.startswith(".."):
         return path
     root = enb.parallel._ray.remote_project_path() if enb.parallel._ray.is_remote_node() else options.project_root
-    return os.path.relpath(os.path.join(root, path), root)
+    return _platform.slashes(_platform.relpath(os.path.join(root, path), root))
 
 
 def _plain_key_value(value: object) -> object:
@@ -125,5 +126,5 @@ def get_canonical_path(file_path: str) -> str:
       indexing is consistent across code using |Table| and its subclasses.
     """
     if enb.parallel._ray.is_remote_node():
-        return os.path.relpath(file_path, enb.parallel._ray.remote_project_path())
-    return os.path.relpath(file_path, options.project_root)
+        return _platform.slashes(_platform.relpath(file_path, enb.parallel._ray.remote_project_path()))
+    return _platform.slashes(_platform.relpath(file_path, options.project_root))

@@ -3,6 +3,7 @@
 No ssh, sshfs or container engine is needed: the processes are replaced by a recorder.
 """
 import os
+import socket
 import tempfile
 import unittest
 from unittest import mock
@@ -155,9 +156,9 @@ class TestOneFileForEveryNode(unittest.TestCase):
 
     def test_local_addresses_come_from_the_network_interfaces(self):
         import psutil
-        fake = {"lo": [mock.Mock(family=2, address="127.0.0.1")],
-                "eth-b": [mock.Mock(family=2, address="10.0.0.1"), mock.Mock(family=17, address="aa:bb"),
-                           mock.Mock(family=10, address="fe80::1%eth-b")]}
+        fake = {"lo": [mock.Mock(family=socket.AF_INET, address="127.0.0.1")],
+                "eth-b": [mock.Mock(family=socket.AF_INET, address="10.0.0.1"), mock.Mock(family=-1, address="aa:bb"),
+                           mock.Mock(family=socket.AF_INET6, address="fe80::1%eth-b")]}
         with mock.patch.object(psutil, "net_if_addrs", return_value=fake):
             found = enb.parallel._cluster.local_addresses()
         self.assertEqual({"127.0.0.1", "10.0.0.1", "fe80::1"}, found)
@@ -420,7 +421,8 @@ class TestCluster(unittest.TestCase):
         token_file = os.path.join(self.tmp.name, enb.parallel._cluster.RAY_TOKEN_FILE_NAME)
         with open(token_file) as token_text:
             self.assertEqual(remote_cluster.token, token_text.read())
-        self.assertEqual(0o600, os.stat(token_file).st_mode & 0o777)
+        if os.name != "nt":  # Windows has no permission bits
+            self.assertEqual(0o600, os.stat(token_file).st_mode & 0o777)
         options = " ".join(remote_cluster.head_options())
         for expected in ("RAY_AUTH_MODE=token", f"RAY_AUTH_TOKEN_PATH={enb.parallel._cluster.STATUS_DIR_IN_CONTAINER}/"
                          + enb.parallel._cluster.RAY_TOKEN_FILE_NAME, "RAY_USAGE_STATS_ENABLED=0", "RAY_USAGE_STATS_PROMPT_ENABLED=0"):

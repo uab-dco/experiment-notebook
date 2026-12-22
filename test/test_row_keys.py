@@ -24,7 +24,7 @@ class ProjectCase(unittest.TestCase):
     """A temporary project (root, dataset and persistence), options restored afterwards."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # on Windows, the workers keep the folder
         self.root = os.path.join(os.path.realpath(self._tmp.name), "project")
         os.makedirs(os.path.join(self.root, "datasets"))
         self._old = (options.project_root, options.persistence_dir, options.base_dataset_dir, os.getcwd())
@@ -66,7 +66,7 @@ class TestPathFields(ProjectCase):
         table = Length(path_fields=True)
         for name in ("a.raw", "nothing.raw"):
             absolute = os.path.join(self.root, "datasets", name)
-            relative = os.path.join("datasets", name)
+            relative = f"datasets/{name}"  # the canonical key is the same on every system
             for target in (absolute, relative, "./" + relative, pathlib.Path(relative)):
                 df = table.get_df(target_indices=[target])
                 self.assertEqual(list(df.index), [relative])

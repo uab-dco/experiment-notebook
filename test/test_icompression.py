@@ -12,6 +12,7 @@ import numpy as np
 import shutil
 
 import test_all
+from enb import _platform
 from enb.config import options
 import enb
 from enb.compression import GeneralLosslessExperiment
@@ -75,7 +76,7 @@ class TestIcompression(unittest.TestCase):
                         for error in [-3, 3]:
                             with tempfile.TemporaryDirectory() as tmp_dir, \
                                     tempfile.TemporaryDirectory() as persistence_dir, \
-                                    tempfile.NamedTemporaryFile(
+                                    _platform.temporary_file(
                                         dir=tmp_dir,
                                         suffix=f"-{component_count}x{height}x{width}_{sample_tag}.raw") as tmp_file:
                                 enb.datasets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
@@ -109,7 +110,7 @@ class TestGeneralLosslessExperiment(unittest.TestCase):
                         fill_value=fill_value, dtype=dtype)
         with tempfile.TemporaryDirectory() as tmp_dir, \
                 tempfile.TemporaryDirectory() as persistence_dir, \
-                tempfile.NamedTemporaryFile(
+                _platform.temporary_file(
                     dir=tmp_dir,
                     suffix=f".exotic") as tmp_file:
             enb.datasets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
@@ -133,7 +134,7 @@ class TestGeneralLosslessExperiment(unittest.TestCase):
         array = np.full((width, height, component_count), fill_value=fill_value, dtype=dtype)
         with tempfile.TemporaryDirectory() as tmp_dir, \
                 tempfile.TemporaryDirectory() as persistence_dir, \
-                tempfile.NamedTemporaryFile(dir=tmp_dir, suffix=".exotic") as tmp_file:
+                _platform.temporary_file(dir=tmp_dir, suffix=".exotic") as tmp_file:
             enb.datasets.dump_array_bsq(array=array, file_or_path=tmp_file.name)
             options.persistence_dir = persistence_dir
             codec = ConstantOutputCodec(reconstruct_value=fill_value)
@@ -193,7 +194,7 @@ class TestSpectralAngle(unittest.TestCase):
                 big_endian=big_endian, bytes_per_sample=bytes_per_sample, signed=signed)
 
             with tempfile.TemporaryDirectory() as tmp_dir:
-                with tempfile.NamedTemporaryFile(suffix="-" + tag + ".raw", dir=tmp_dir) as tmp_file:
+                with _platform.temporary_file(suffix="-" + tag + ".raw", dir=tmp_dir) as tmp_file:
                     enb.datasets.dump_array_bsq(original_array, tmp_file.name)
                     sa_exp = enb.compression.SpectralAngleTable(
                         codecs=[trivial_codecs.OffsetLossyCodec(constant_offset)],

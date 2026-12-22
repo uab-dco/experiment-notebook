@@ -6,6 +6,21 @@
 - **Change (console):** once some row of a stage has failed, every table of the list of tables (live box and final box) and of the table lines of `-vv` has a field `Failed rows` with the number of its rows that failed (in red if not zero); without failures nothing changes
 - **Fix (`enb run`):** the final box with the stages and tables is drawn again at the end of the run (it was lost with the one-screen change), and `enb check` no longer warns that `get_df()` was never called
 - **New (reports):** the kit `paper-arxiv`, a one-column preprint for arXiv (which has no official template) on the community `arxiv.sty` of https://github.com/kourgeorge/arxiv-style (MIT license, kept with its copyright notice in `style/LICENSE-arxiv-style`), with natbib references
+- **Fix (Windows):** the default folders of the options are written relative to the project also when the project is on another drive than the one of the working folder
+- **Fix (Windows):** the path of the program of a wrapper codec is quoted (it may have spaces), the `relative_path` of the file tables has no drive and uses `/` as on every system, paths with `/` keep their form when the base folder is replaced, and an experiment with the CSV in the current folder (or in `os.devnull`) can be created
+- **Fix (macOS):** the settings showed `/var`, `/tmp` and `/home` folders under `/private` or `/System/Volumes/Data`, where the names of other users were not hidden
+- **Fix (Windows):** tables computed as the script ends (no `get_df()`) failed with `NameError`: the processes of the pool did not get the imports of the script
+- **Fix (Windows):** the processes that compute the rows get the options of the script, also those changed while it runs (they start by importing it again, so they only had those of the command line and `.ini` files)
+- **Fix (Windows):** the stage of the native C and Rust templates keeps what runs the experiment under `if __name__ == "__main__":`, as Windows needs
+- **Fix (Windows):** the codecs that convert to PNG, PGM, PAM or FITS, or to little endian, and `pdf_to_png` failed with `PermissionError` on their temporary files; `enb install` failed to pip-install requirements such as `jinja2>=3.1.2`; the PNG codec no longer needs the `file` command
+- **Fix (Windows):** a dataset, output or temporary folder on another drive than the project no longer raises (`path is on mount 'C:', start on mount 'D:'`): such paths are kept absolute. The paths stored as row keys use `/` on every system
+- **Fix (Windows):** the admission of rows by the memory of each ray node needed `fcntl`, which Windows does not have
+- **Fix (Windows):** text files (ini files, tables, records) are read and written as UTF-8, not with the code page of the system, and the output of other programs that is not valid text no longer raises
+- **Fix (Windows):** tables failed as their rows finished (`os.getuid`), and when the performance counters were disabled (swap). What differs between operating systems is now in one place (`enb._platform`), and commands are timed without GNU `time` on Windows and macOS
+- **Fix (terminals):** the Linux console, the old Windows console and outputs that are not UTF-8 get characters that they can show (`ENB_GLYPHS` = full, basic or ascii to choose).
+- **Fix (Python 3.10):** tables computed as the script ends (no `get_df()`) failed when nothing had imported `pandas` support of `pyarrow` before.
+- **Fix (analysis):** statistics of dictionary values that are true and false failed with some versions of `scipy`.
+- **New (CI):** the core of enb is tested on Linux, macOS and Windows; the documentation says what works where
 - **Change:** the repository moved to https://github.com/uab-dco/experiment-notebook and its documentation to https://uab-dco.github.io/experiment-notebook ; the addresses in the code, the docs and the plugin downloads follow
 - **Change (live box):** with a single machine there is one speed line, with its plot in all the width: the line of the machine no longer repeats the speed and its plot
 - **Change (`enb run`):** one screen for the whole run: it is taken before the first stage and given back when the stages and reports are done (or one fails, or on Ctrl-C), instead of going back and forth at every stage. The log and summaries of the stages are printed then, in order

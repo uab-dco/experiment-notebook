@@ -16,6 +16,7 @@ import rich.console
 
 from test_all import options  # pylint: disable=unused-import
 
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 import enb
 import enb._console.progress as progress
 import enb._console.reporting as reporting

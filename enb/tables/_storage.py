@@ -50,6 +50,9 @@ from typing import TYPE_CHECKING
 import atexit
 import bisect
 import collections
+# pyarrow imports this when it first converts from pandas. In Python 3.10 it cannot be imported once the script has ended,
+# which is when the tables of a script without get_df() are computed and stored
+import concurrent.futures.thread  # noqa: F401  # pylint: disable=unused-import
 import json
 import os
 import shutil
@@ -58,6 +61,7 @@ import socket
 import sys
 import time
 import uuid
+from enb import _platform
 
 import numpy as np
 import pandas as pd
@@ -334,17 +338,6 @@ def arrow_to_frame(table: pa.Table, key_column: str, kinds: Mapping[str, str], n
 # The store
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
 
 _open_stores = {}
 
@@ -526,7 +519,7 @@ class ParquetStore:
                 holder = self._read_lock()
                 if holder is not None and holder.get("hostname") == socket.gethostname():
                     pid = holder.get("pid")
-                    if pid != os.getpid() and isinstance(pid, int) and _pid_alive(pid):
+                    if pid != os.getpid() and isinstance(pid, int) and _platform.pid_alive(pid):
                         raise StoreLockedError(
                             f"Another process (pid {pid} on {holder.get('hostname')}) is writing to "
                             f"the persistence {self.folder!r}. Only one writer process per table is supported. "
@@ -539,7 +532,7 @@ class ParquetStore:
                 except OSError:
                     pass
                 continue
-            with os.fdopen(file_descriptor, "w") as lock_file:
+            with os.fdopen(file_descriptor, "w", encoding="utf-8") as lock_file:
                 lock_file.write(info)
             self._lock_held = True
             _stores_holding_lock.add(self)

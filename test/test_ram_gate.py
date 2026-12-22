@@ -241,7 +241,8 @@ class TestAdmission(GateCase):
 
     def test_the_folder_is_private(self):
         self.ticket()
-        self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
+        if os.name != "nt":  # Windows has no permission bits
+            self.assertEqual(0o700, os.stat(self.folder).st_mode & 0o777)
 
 
 class TestModelSummary(unittest.TestCase):
@@ -433,6 +434,7 @@ class TestEviction(GateCase):
         self.assertLess(model.estimate("k", MB, percentile=50), 2 * GB)  # the rows that finished taught otherwise
 
 
+@unittest.skipIf(os.name == "nt", "kills with SIGKILL the worker and the `sleep` that it runs: POSIX only")
 class TestTerminateRow(unittest.TestCase):
     def test_the_worker_and_the_programs_that_it_runs_are_killed(self):
         import signal  # pylint: disable=import-outside-toplevel
@@ -866,6 +868,8 @@ class TestOtherProcesses(GateCase):
         self.available = 0
         for arguments in (("admit",), (), ("admit", "fork")):
             with self.subTest(arguments=arguments):
+                if "fork" in arguments and os.name == "nt":
+                    continue  # the program of the child is `sleep`, and the kill is SIGKILL
                 process = self.start(HOLD_A_PLACE, *arguments)
                 child = int(process.stdout.readline())
                 if child:

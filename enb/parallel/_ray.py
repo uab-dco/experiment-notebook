@@ -31,7 +31,7 @@ import errno
 import threading
 
 import enb
-from .. import config
+from .. import config, _platform
 from ..config import options
 from .._console import log
 from .._console.log import logger
@@ -203,7 +203,7 @@ def cluster_node_states() -> list[dict[str, Any]]:
     or None) and `next_retry` (seconds since the epoch, or None). An empty list if the cluster is not managed by
     `enb run` or it cannot be read."""
     try:
-        with open(os.environ[CLUSTER_NODES_FILE_VARIABLE]) as states_file:
+        with open(os.environ[CLUSTER_NODES_FILE_VARIABLE], encoding="utf-8") as states_file:
             return json.load(states_file)
     except (KeyError, OSError, ValueError):
         return []
@@ -211,7 +211,7 @@ def cluster_node_states() -> list[dict[str, Any]]:
 
 def write_alive_nodes(path: str, nodes: Sequence[Mapping[str, Any]], now: float) -> None:
     """Write in `path` the addresses of the nodes (as `ray.nodes()` describes them) that are alive, with the time."""
-    with open(path + ".tmp", "w") as alive_file:
+    with open(path + ".tmp", "w", encoding="utf-8") as alive_file:
         json.dump(dict(time=now, alive=[n["NodeManagerAddress"] for n in nodes if n.get("Alive")]), alive_file)
     os.replace(path + ".tmp", path)  # `enb run` never reads half a file
 
@@ -445,8 +445,8 @@ def dataset_relative_path(path: str) -> str:
     base = options.base_dataset_dir
     for candidate, reference in ((os.path.abspath(path), os.path.abspath(base)),
                                  (os.path.realpath(path), os.path.realpath(base))):
-        relative = os.path.relpath(candidate, reference)
-        if relative != os.pardir and not relative.startswith(os.pardir + os.sep):
+        relative = _platform.relpath(candidate, reference)
+        if not os.path.isabs(relative) and relative != os.pardir and not relative.startswith(os.pardir + os.sep):
             return relative.replace(os.sep, "/")
     return path.replace(os.sep, "/")
 

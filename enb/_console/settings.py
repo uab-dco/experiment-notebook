@@ -21,6 +21,7 @@ import threading
 import multiprocess
 
 import enb
+from enb import _platform
 from enb.config import options
 
 if TYPE_CHECKING:
@@ -55,6 +56,7 @@ def _display(path: object) -> str:
                 if prefix:
                     return prefix if relative == "." else os.path.join(prefix, relative)
                 return relative
+        full = _platform.familiar_path(full)
         parts = full.split(os.sep)
         if len(parts) > 2 and parts[1] in ("home", "Users"):
             parts[2] = "<user>"

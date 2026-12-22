@@ -4,6 +4,7 @@
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2021/08/18"
 
+import importlib.util
 import unittest
 from unittest import mock
 import enb
@@ -54,6 +55,7 @@ class TestRay(unittest.TestCase):
             enb.logger.verbose("Skipping ray test because a ray ssh cluster is not selected.")
 
 
+@unittest.skipUnless(importlib.util.find_spec("ray"), "ray is not installed")
 class TestAutoscalerOutput(unittest.TestCase):
     """The status that the ray autoscaler prints in the driver is a debug message, not part of the screen of the experiment."""
 

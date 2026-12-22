@@ -14,6 +14,8 @@ import rich
 import argparse
 import textwrap
 import enb
+from enb._console import terminal
+from enb import _platform
 import enb._cli.cli_help
 import enb._cli.project
 from enb.config import options
@@ -394,7 +396,7 @@ class PluginInstall(argparse.Action):
         # Configure output paths
         if namespace.destination_dir is None and not os.path.exists("plugins"):
             os.makedirs("plugins")
-            with open(os.path.join("plugins", "__init__.py"), "w"):
+            with open(os.path.join("plugins", "__init__.py"), "w", encoding="utf-8"):
                 pass
         destination_dir = namespace.destination_dir or os.path.join("plugins", plugin_name)
         if os.path.exists(destination_dir) and not issubclass(plugin, enb.plugins.Template):
@@ -485,7 +487,7 @@ class PluginList(argparse.Action):
         width = max(len(t) for t in shown)
         for tag in shown:
             count = len(tags[tag])
-            rich.print(f"  - [bold #f3ac05]{tag:{width}s}[/] ({count:3d} plugin{'s' if count != 1 else ' '}) "
+            terminal.shared_console().print(f"  - [bold #f3ac05]{tag:{width}s}[/] ({count:3d} plugin{'s' if count != 1 else ' '}) "
                        f"{descriptions.get(tag, '')}".rstrip())
 
     @staticmethod
@@ -512,7 +514,7 @@ class PluginList(argparse.Action):
         tags = [t for t in descriptions if any(t in i.tags for i in installables)]
         for tag in tags:
             members = sorted((i for i in installables if tag in i.tags), key=lambda i: i.name.lower())
-            rich.print(f"[bold #f3ac05]{tag}[/] ({len(members)}): {descriptions[tag]}\n")
+            terminal.shared_console().print(f"[bold #f3ac05]{tag}[/] ({len(members)}): {descriptions[tag]}\n")
             for installable in members:
                 self.print_plugin_line(installable)
             print()
@@ -612,8 +614,9 @@ def _check_scripts(scripts: list[str], environment: dict[str, str]) -> int:
     failed = []
     for script in scripts:
         print(f"{script}:")
-        result = subprocess.run([sys.executable, script], env=dict(os.environ, **environment),
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        result = subprocess.run([sys.executable, script], env=dict(os.environ, PYTHONIOENCODING="utf-8", **environment),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                                check=False)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         for line in lines:
             sys.stdout.write(f"  {line}\n")  # not print: the logger would wrap long lines and split the paths
@@ -690,7 +693,7 @@ def report_status_command(parser: argparse.ArgumentParser) -> int:
     from enb import _report_kits  # pylint: disable=import-outside-toplevel
     project_root = os.getcwd()
     names = enb.reports.run_report_names(project_root)
-    folder_name = os.path.relpath(enb.reports.report_root(project_root))
+    folder_name = _platform.relpath(enb.reports.report_root(project_root))
     if not names:
         _say(f"no reports yet: there is no document in {folder_name}/, so `enb run` and `enb report build` build nothing.")
         _say("create one with a name of your choice, e.g. `enb report new report-latex results` or "
@@ -706,7 +709,7 @@ def report_status_command(parser: argparse.ArgumentParser) -> int:
             ini = _report_kits.read_report_ini(folder) or {}
             state, pdfs = enb.reports.report_state(name, project_root, manifest)
             rows.append((name, ini.get("kit") or "your own",
-                         state + (f" (PDF {os.path.join(folder_name, name, os.path.relpath(pdfs[0], folder))})" if pdfs else "")))
+                         state + (f" (PDF {os.path.join(folder_name, name, _platform.relpath(pdfs[0], folder))})" if pdfs else "")))
         width = [max(len(row[i]) for row in rows) for i in range(2)]
         for name, kit, state in rows:
             sys.stdout.write(f"    {name:<{width[0]}}  {kit:<{width[1]}}  {state}\n")
@@ -737,7 +740,7 @@ def report_new_command(words: list[str], title: str | None, subtitle: str, autho
         return 1
     import shlex  # pylint: disable=import-outside-toplevel
     name = shlex.quote(os.path.basename(folder))
-    relative = os.path.relpath(folder)
+    relative = _platform.relpath(folder)
     _say(f"created {relative} from the kit {kit.name} ({kit.kind}, {kit.format}).")
     style = os.path.join(relative, _report_kits.STYLE_FOLDER)
     _say(f"edit {os.path.join(relative, kit.main)}"
@@ -820,7 +823,7 @@ def report_build_command(names: list[str], compile_pdf: bool = True, tools: str 
     import enb.reports  # pylint: disable=import-outside-toplevel
     project_root = os.getcwd()
     if not names and not enb.reports.run_report_names(project_root):
-        _say(f"nothing to build: there is no report in {os.path.relpath(enb.reports.report_root(project_root))}/. "
+        _say(f"nothing to build: there is no report in {_platform.relpath(enb.reports.report_root(project_root))}/. "
              "Create one with `enb report new <kit> <name>` (`enb report kits` lists the templates).")
         return 0
     problem = _unknown_reports(project_root, names)
@@ -841,7 +844,7 @@ def report_build_command(names: list[str], compile_pdf: bool = True, tools: str 
         for message in result.messages:
             _say(f"{result.name}: {message}")
         for pdf in result.pdfs:
-            _say(f"{result.name}: PDF {os.path.relpath(pdf)}")
+            _say(f"{result.name}: PDF {_platform.relpath(pdf)}")
         if not result.ok:
             _say(f"{result.name}: FAILED")
     return 0 if all(result.ok for result in results) else 1
@@ -868,7 +871,7 @@ def _unknown_reports(project_root: str, names: list[str]) -> str | None:
         except ValueError as error:
             return str(error)
         if normalized not in existing:
-            return (f"there is no report {name!r} in {os.path.relpath(enb.reports.report_root(project_root))}/ "
+            return (f"there is no report {name!r} in {_platform.relpath(enb.reports.report_root(project_root))}/ "
                     f"(reports: {', '.join(existing) or 'none'}; `enb report new <kit> {normalized}` creates one)")
     return None
 
@@ -939,7 +942,7 @@ def init_command(directory: str, title: str | None, authors: str) -> int:
     import enb._cli.init_project  # pylint: disable=import-outside-toplevel
     others = enb._cli.init_project.existing_stages(directory)
     created, skipped = enb._cli.init_project.init_project(directory, title=title, authors=authors)
-    where = os.path.relpath(directory) if os.path.abspath(directory) != os.getcwd() else "."
+    where = _platform.relpath(directory) if os.path.abspath(directory) != os.getcwd() else "."
     sys.stdout.write(f"enb init: project in {os.path.abspath(directory)}\n")
     if others:
         sys.stdout.write(f"enb init: warning: the folder already has stage scripts ({', '.join(others)}): the new ones are "

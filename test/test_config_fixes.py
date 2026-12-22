@@ -55,7 +55,7 @@ class Project:
         self.result_path = os.path.join(base, "result.json")
 
     def run(self, *args, names="", env=None):
-        environment = dict(os.environ, PYTHONPATH=ENB_ROOT, NAMES=names, RESULT=self.result_path, HOME=self.home,
+        environment = dict(os.environ, PYTHONPATH=ENB_ROOT, NAMES=names, RESULT=self.result_path, HOME=self.home, USERPROFILE=self.home,
                            XDG_CONFIG_HOME=os.path.join(self.base, "config"), NO_COLOR="1", COLUMNS="200")
         environment.update(env or {})
         process = subprocess.run([sys.executable, "t.py", *args], cwd=self.dir, env=environment,
@@ -353,6 +353,7 @@ class TestSettingsPaths(unittest.TestCase):
         for text in json.dumps(shown), project.output:
             self.assertNotIn(project.home, text)
 
+    @unittest.skipIf(os.name == "nt", "the paths of the test are POSIX ones (/var/tmp), with no drive")
     def test_other_places_are_absolute_and_other_users_are_hidden(self):
         project = Project(self, ini=None)
         with open(os.path.join(project.dir, "enb.ini"), "w") as f:
@@ -361,6 +362,7 @@ class TestSettingsPaths(unittest.TestCase):
         self.assertEqual(code, 0, project.output)
         self.assertEqual(r["settings"]["outputs"]["analysis"], "/var/tmp/enb_analysis_outside")
 
+    @unittest.skipIf(os.name == "nt", "the paths of the test are POSIX ones (/home), with no drive")
     def test_display_hides_the_homes_of_other_users(self):
         import enb
         display = enb._console.settings._display

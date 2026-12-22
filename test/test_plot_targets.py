@@ -24,6 +24,7 @@ import pandas as pd
 
 import enb
 from enb.config import options
+from main_guard import guard
 from enb.analysis.analyzers import _points
 
 options.cpu_limit = 4
@@ -332,7 +333,7 @@ class TestCompressionExperiment(unittest.TestCase):
                 np.clip(image, 0, 255).astype(np.uint8).tofile(os.path.join(folder, "datasets", f"im{i}-1x64x64_u8be.raw"))
             script = os.path.join(folder, "experiment.py")
             with open(script, "w", encoding="utf-8") as script_file:
-                script_file.write(EXPERIMENT)
+                script_file.write(guard(EXPERIMENT))
             environment = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(enb.__file__))))
             tables = []
             for _ in range(2):

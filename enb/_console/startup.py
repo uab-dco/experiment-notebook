@@ -27,6 +27,7 @@ import rich.table
 import rich.text
 
 import enb
+from enb._console import terminal
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -93,7 +94,7 @@ def phase(text: str, section: str | None = None) -> Iterator[Phase]:
     _stack.append(item)
     in_screen = _take_screen()
     if _live is None and not in_screen:
-        console = rich.get_console()
+        console = terminal.shared_console()
         if console.is_terminal:
             try:
                 _live = rich.live.Live(_Innermost(), console=console, transient=True, refresh_per_second=4)

@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 
+from enb import _platform
 from enb._console.reporting import Status
 
 import enb
@@ -43,7 +44,7 @@ if TYPE_CHECKING:
 
 def _read_int(path: str) -> int | None:
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read().strip()
         return None if text == "max" else int(text)
     except (OSError, ValueError):
@@ -65,7 +66,7 @@ def available_ram_bytes() -> int:
             # Page cache is reclaimable: do not count it as used
             reclaimable = 0
             try:
-                with open(os.path.join(cgroup_dir, "memory.stat")) as f:
+                with open(os.path.join(cgroup_dir, "memory.stat"), encoding="utf-8") as f:
                     stat = dict(l.split() for l in f)
                 reclaimable = int(stat.get("inactive_file", 0)) + int(stat.get("active_file", 0))
             except (OSError, ValueError):
@@ -625,7 +626,7 @@ class MemoryMeter:
         self._read_at = now
         memory = self._psutil.virtual_memory()
         self._host_available = memory.available
-        self._swap_free = self._psutil.swap_memory().free
+        self._swap_free = _platform.swap_memory().free
         if self._cgroup_dir is None:
             self._used = memory.total - memory.available
             return
@@ -635,7 +636,7 @@ class MemoryMeter:
             return
         reclaimable = 0
         try:
-            with open(os.path.join(self._cgroup_dir, "memory.stat")) as f:
+            with open(os.path.join(self._cgroup_dir, "memory.stat"), encoding="utf-8") as f:
                 for line in f:
                     if line.startswith("inactive_file "):
                         reclaimable = int(line.split()[1])
@@ -677,7 +678,7 @@ class MemoryMeter:
 def host_swap_total() -> int:
     """Bytes of swap of the machine."""
     import psutil  # pylint: disable=import-outside-toplevel
-    return psutil.swap_memory().total
+    return _platform.swap_memory().total
 
 
 def _unshared_ram(excess: float, excess_squares: float, headroom: float) -> float:

@@ -21,6 +21,7 @@ import os
 import signal
 import sys
 import threading
+from enb import _platform
 
 if TYPE_CHECKING:
     from types import FrameType, TracebackType
@@ -63,7 +64,7 @@ def shutdown_pool(pathos_pool: ProcessPool) -> None:
     if terminator.is_alive():
         for worker in workers:
             try:
-                os.kill(worker.pid, signal.SIGKILL)
+                _platform.kill_now(worker.pid)
             except (OSError, TypeError, AttributeError):
                 pass
         try:

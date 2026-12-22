@@ -22,7 +22,7 @@ import hashlib
 import time
 
 import enb
-from enb import tables
+from enb import _platform, tables
 from enb.tables import get_canonical_path
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ HASH_ALGORITHM = "sha256"
 def _is_inside_dir(path: str, base: str) -> bool:
     """True if path is base itself or is inside it (the prefix must end at a directory boundary,
     e.g., /x/orig2/f is not inside /x/orig)."""
-    base = base.rstrip(os.sep)
+    path, base = _platform.native(path), _platform.native(base).rstrip(os.sep)
     return path == base or path.startswith(base + os.sep)
 
 
@@ -61,7 +61,9 @@ def _replace_base_dir(path: str, old_base: str, new_base: str) -> str:
     and only the leading occurrence). Otherwise path is returned unchanged."""
     if not _is_inside_dir(path, old_base):
         return path
-    return new_base.rstrip(os.sep) + path[len(old_base.rstrip(os.sep)):]
+    # path keeps the form in which it was written (with '/' or with the separator of the system)
+    separators = "/" + os.sep
+    return new_base.rstrip(separators) + path[len(old_base.rstrip(separators)):]
 
 
 class FilePropertiesTable(tables.Table):
@@ -121,9 +123,10 @@ class FilePropertiesTable(tables.Table):
         file_path = os.path.abspath(file_path)
         if self.base_dir is not None:
             file_path = _replace_base_dir(file_path, os.path.abspath(self.base_dir), "")
+        # Without the drive, and with '/' on every system (it is stored)
+        file_path = _platform.slashes(os.path.splitdrive(file_path)[1])
         assert file_path[0] == "/"
-        file_path = file_path[1:]
-        return file_path
+        return file_path[1:]
 
     @tables.column_function("corpus", label="Corpus name")
     def set_corpus(self, file_path: str, row: pd.Series) -> None:

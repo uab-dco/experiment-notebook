@@ -249,7 +249,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                 f"Only the table render mode is currently supported by {self.__class__.__name__}"
 
             # Generate CSV tables
-            with open(analysis_output_path, "w") as csv_file:
+            with open(analysis_output_path, "w", encoding="utf-8") as csv_file:
                 for x_column, y_column, data_column in target_columns:
 
                     x_column_name = _column_label(column_to_properties, x_column, str, KeyError)
@@ -302,7 +302,7 @@ class ScalarNumericJointAnalyzer(Analyzer):
                                 csv_file.write("\n")
 
             # Generate latex tables
-            with (open(analysis_output_path[:-4] + ".tex", "w") as latex_file):
+            with (open(analysis_output_path[:-4] + ".tex", "w", encoding="utf-8") as latex_file):
                 for x_column, y_column, data_column in target_columns:
                     x_column_name = _column_label(column_to_properties, x_column, str, KeyError)
                     y_column_name = _column_label(column_to_properties, y_column, str, KeyError)

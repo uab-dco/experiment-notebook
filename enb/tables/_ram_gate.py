@@ -47,6 +47,7 @@ import threading
 import time
 import uuid
 
+from enb import _platform
 import enb
 from enb.config import options
 from enb.tables import _ram_budget
@@ -161,8 +162,8 @@ def gate_folder() -> str:
     that several nodes can run in the same machine (e.g., to test a cluster) without sharing their gate."""
     if os.environ.get(GATE_FOLDER_VARIABLE):
         return os.environ[GATE_FOLDER_VARIABLE]
-    base = "/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir()
-    return os.path.join(base, f"enb_ram_gate_{os.getuid()}")
+    base = "/tmp" if not _platform.WINDOWS and os.path.isdir("/tmp") else tempfile.gettempdir()
+    return os.path.join(base, f"enb_ram_gate_{_platform.user_id()}")
 
 
 def _mtime(path: str) -> float:
@@ -175,13 +176,12 @@ def _mtime(path: str) -> float:
 def _terminate_row() -> None:
     """Kill the programs that this worker runs and then the worker itself (the system releases what it holds). The row is
     computed again by the head, which sees a lost worker."""
-    import signal  # pylint: disable=import-outside-toplevel
     import psutil  # pylint: disable=import-outside-toplevel
     with contextlib.suppress(psutil.Error):
         for child in psutil.Process().children(recursive=True):
             with contextlib.suppress(psutil.Error):
                 child.kill()
-    os.kill(os.getpid(), signal.SIGKILL)
+    _platform.kill_now(os.getpid())
 
 
 def _node_memory() -> tuple[int, int]:
@@ -248,7 +248,7 @@ def _shm_usage() -> tuple[int, int] | None:
     """(free, total) bytes of /dev/shm, or None if it cannot be read."""
     try:
         stats = os.statvfs(SHM_DIR)
-    except OSError:
+    except (OSError, AttributeError):  # Windows has no /dev/shm (nor statvfs)
         return None
     total = stats.f_blocks * stats.f_frsize
     return (stats.f_bavail * stats.f_frsize, total) if total else None
@@ -258,17 +258,16 @@ def _prepare(folder: str) -> None:
     """Create the folder of the gate, private to this user."""
     os.makedirs(folder, mode=0o700, exist_ok=True)
     status = os.lstat(folder)
-    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid():
+    if not stat.S_ISDIR(status.st_mode) or not _platform.owned_by_user(status):
         raise PermissionError(f"{folder} is not a folder of this user")
 
 
 @contextlib.contextmanager
 def _locked(folder: str) -> Iterator[None]:
     """Only one process of the node at a time runs the block. The system releases the lock of a process that dies."""
-    import fcntl  # pylint: disable=import-outside-toplevel
     descriptor = os.open(os.path.join(folder, "lock"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        _platform.lock_file(descriptor)
         yield
     finally:
         os.close(descriptor)
@@ -276,31 +275,24 @@ def _locked(folder: str) -> Iterator[None]:
 
 def _is_alive(path: str, pid: int) -> bool:
     """True if the process that made the file of a row still holds its lock. If not, the file is removed."""
-    import fcntl  # pylint: disable=import-outside-toplevel
     try:
         descriptor = os.open(path, os.O_RDONLY)
     except OSError:
         return False
     try:
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            alive = False
+            alive = not _platform.lock_file(descriptor, blocking=False)
         except OSError:
             alive = True
         if alive:
             # A process forked by the row holds the lock too, and may outlive a worker that was killed
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                alive = False
-            except OSError:
-                pass
-        if not alive:
-            with contextlib.suppress(OSError):
-                os.remove(path)
-        return alive
+            alive = _platform.pid_alive(pid)
     finally:
         os.close(descriptor)
+    if not alive:  # closed first: Windows does not remove an open file
+        with contextlib.suppress(OSError):
+            os.remove(path)
+    return alive
 
 
 def _rows(folder: str) -> list[tuple[str, str]]:
@@ -334,7 +326,7 @@ def waiting_count(folder: str | None = None) -> int:
 
 def _read_json(path: str) -> dict[str, Any]:
     try:
-        with open(path) as json_file:
+        with open(path, encoding="utf-8") as json_file:
             return json.load(json_file)
     except (OSError, ValueError):
         return {}
@@ -410,7 +402,7 @@ def _load_model(folder: str, run: str) -> _ram_budget.MemoryModel:
 def _save_model(folder: str, run: str, model: _ram_budget.MemoryModel) -> None:
     """Write the model of a run. Call with the folder locked."""
     path = _weights_path(folder, run)
-    with open(path + ".tmp", "w") as weights_file:
+    with open(path + ".tmp", "w", encoding="utf-8") as weights_file:
         ratios = {}
         for (kind, size_class), ratio in model._typical_ratios.items():  # pylint: disable=protected-access
             ratios.setdefault(kind, {})[size_class] = ratio
@@ -497,10 +489,31 @@ class Ticket:
 
     def _create(self, state: str) -> None:
         """Create and lock the file of the row. Call with the folder locked, so that it is not seen unlocked."""
-        import fcntl  # pylint: disable=import-outside-toplevel
         self.path = os.path.join(self.folder, f"{self.pid}-{uuid.uuid4().hex}{state}")
         self.descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
-        fcntl.flock(self.descriptor, fcntl.LOCK_EX)
+        _platform.lock_file(self.descriptor)
+
+    def _set_running(self) -> None:
+        """Rename the file of a waiting row to that of a running one. Call with the folder locked."""
+        new_path = self.path[:-len(_WAITING)] + _RUNNING
+        if _platform.WINDOWS:  # an open file cannot be renamed there
+            os.close(self.descriptor)
+            os.rename(self.path, new_path)
+            self.descriptor = os.open(new_path, os.O_RDWR)
+            _platform.lock_file(self.descriptor)
+        else:
+            os.rename(self.path, new_path)
+        self.path = new_path
+
+    def _discard(self) -> None:
+        """Remove the file of the row and release its lock."""
+        if _platform.WINDOWS:  # an open file cannot be removed there
+            os.close(self.descriptor)
+        with contextlib.suppress(OSError):
+            os.remove(self.path)
+        if not _platform.WINDOWS:
+            os.close(self.descriptor)
+        self.descriptor = None
 
     def _write(self) -> None:
         """Write what the other rows need to know of this one. Call with the folder locked."""
@@ -508,7 +521,8 @@ class Ticket:
                                size=self.request["size"], run=self.request["run"],
                                min_scale=self.request["min_scale"])).encode()
         os.ftruncate(self.descriptor, 0)
-        os.pwrite(self.descriptor, data, 0)
+        os.lseek(self.descriptor, 0, os.SEEK_SET)
+        os.write(self.descriptor, data)
 
     def try_admit(self) -> str | None:
         """Start the row if it may: return None then, else why not ("memory" or "turn")."""
@@ -521,9 +535,7 @@ class Ticket:
                     return reason
             self._started = self._grew = time.monotonic()
             self._write()
-            new_path = self.path[:-len(_WAITING)] + _RUNNING
-            os.rename(self.path, new_path)
-            self.path = new_path
+            self._set_running()
             enb.logger.debug(f"A row of {self.request['kind']} starts in {socket.gethostname()} ({len(running)} run): "
                              f"{self.starts_with or 'no first row to hold back'}")
         return None
@@ -662,7 +674,7 @@ class Ticket:
             model = _load_model(self.folder, self.request["run"])
             model.bump(self.request["kind"], self.request["size"], max(peak, self._peak))
             _save_model(self.folder, self.request["run"], model)
-            with open(cooldown, "w") as marker:
+            with open(cooldown, "w", encoding="utf-8") as marker:
                 marker.write(str(time.time()))
         enb.logger.debug(f"The row of {self.request['kind']} is killed to free memory (available {available / 2 ** 30:.1f} "
                          f"GB of {total / 2 ** 30:.1f}" + (", and the node is swapping" if thrashing else "") +
@@ -690,10 +702,7 @@ class Ticket:
                 if self.footprint is not None:
                     self._learn()
             finally:
-                with contextlib.suppress(OSError):
-                    os.remove(self.path)
-                os.close(self.descriptor)
-                self.descriptor = None
+                self._discard()
 
     def _learn(self) -> None:
         run = self.request["run"]
@@ -714,10 +723,7 @@ class Ticket:
         with self._lock:
             counted = self.descriptor is not None
             if counted:
-                with contextlib.suppress(OSError):
-                    os.remove(self.path)
-                os.close(self.descriptor)
-                self.descriptor = None
+                self._discard()
         try:
             yield
         finally:

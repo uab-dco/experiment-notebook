@@ -20,6 +20,7 @@ import tempfile
 import threading
 from typing import TYPE_CHECKING
 
+from enb import _platform
 import enb
 
 if TYPE_CHECKING:
@@ -34,7 +35,7 @@ MAX_ROWS = 3
 def live_folder() -> str:
     """The folder where the workers of this machine write what their rows report (the environment variable ENB_LIVE_DIR
     replaces the default one, which is of this user)."""
-    return os.environ.get("ENB_LIVE_DIR") or os.path.join(tempfile.gettempdir(), f"enb_live_{os.getuid()}")
+    return os.environ.get("ENB_LIVE_DIR") or os.path.join(tempfile.gettempdir(), f"enb_live_{_platform.user_id()}")
 
 
 class _Row:
@@ -94,18 +95,6 @@ def report(**fields: Any) -> None:
         pass  # what is shown is lost, not the row
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
 def read_reports() -> list[dict[str, Any]]:
     """What the rows that run in this machine now reported: one dict of fields per row. The files of the workers that no longer
     exist (e.g., killed in the middle of their row) are removed."""
@@ -120,7 +109,7 @@ def read_reports() -> list[dict[str, Any]]:
         if extension != ".json" or not stem.isdigit():
             continue
         path = os.path.join(folder, name)
-        if not _alive(int(stem)):
+        if not _platform.pid_alive(int(stem)):
             with contextlib.suppress(OSError):
                 os.remove(path)
             continue

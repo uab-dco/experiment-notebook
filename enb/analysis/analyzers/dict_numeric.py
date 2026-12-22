@@ -357,6 +357,8 @@ class DictNumericSummary(AnalyzerSummary):
                 else:
                     x_values.append(i)
                 key_values.append(k)
+                if values.dtype in (bool, object):  # true and false count as 1 and 0: some scipy cannot subtract them
+                    values = values.astype(float)
 
                 with warnings.catch_warnings():
                     try:

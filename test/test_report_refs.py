@@ -12,6 +12,7 @@ import unittest
 
 from test_all import options  # pylint: disable=unused-import
 
+import enb.config
 import enb.reports
 from enb import _report_keys as keys, _report_refs as refs
 
@@ -24,6 +25,10 @@ class Project:
     def __init__(self, case: unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="enb_refs_")
         case.addCleanup(shutil.rmtree, self.root, True)
+        # What other tests left in the folders that the options name (they follow the name of the script) is not looked at
+        for name in ("plot_dir", "analysis_dir"):
+            case.addCleanup(setattr, enb.config.options, name, getattr(enb.config.options, name))
+            setattr(enb.config.options, name, os.path.join(self.root, "not_here"))
         for folder in ("plots", "analysis", "report/mine"):
             os.makedirs(os.path.join(self.root, folder))
         self.pdf = os.path.join(self.root, "plots", "ratio.pdf")
@@ -88,7 +93,7 @@ class TestReferences(unittest.TestCase):
         project.source("main.tex", "\\enbplot{perf:ratio}\n\\enbplot{perf:nothing}\n\\enbfigure{perf:b_hist}\n\\enbtable{perf:b}\n")
         found = refs.problems(project.folder, project.manifest["plots"])
         self.assertEqual([("error", "main.tex:2"), ("warning", "main.tex:3"), ("warning", "main.tex:4")],
-                         [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+                         [(severity, text.split(": ")[0].replace("\\", "/").split("/")[-1]) for severity, text in found])
         self.assertIn("no plot matches", found[0][1])
         self.assertIn("1 of 2 figure files do not exist yet", found[1][1])
         self.assertIn("has no tables", found[2][1])
@@ -99,7 +104,7 @@ class TestReferences(unittest.TestCase):
                                    "\\enbfigure{perf:ratio/x}\n")
         found = refs.problems(project.folder, project.manifest["plots"])
         self.assertEqual([("warning", "main.tex:2"), ("error", "main.tex:3"), ("error", "main.tex:4")],
-                         [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+                         [(severity, text.split(": ")[0].replace("\\", "/").split("/")[-1]) for severity, text in found])
         self.assertIn("1 of 1 figure files do not exist yet", found[0][1])
         self.assertIn("variants are", found[1][1])
         text = refs.latex_text(project.manifest["plots"], ["perf:b_hist/b", "perf:b_hist"], project.root)
@@ -257,7 +262,7 @@ class TestRobustness(unittest.TestCase):
                                    "\\enbplot{perf:ratio@figure}\n")
         found = refs.problems(project.folder, project.manifest["plots"])
         self.assertEqual([("error", "main.tex:1"), ("error", "main.tex:2")],
-                         [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+                         [(severity, text.split(": ")[0].replace("\\", "/").split("/")[-1]) for severity, text in found])
         self.assertIn("asks for the table", found[0][1])
 
     def test_the_figures_of_a_plot_with_several_have_different_labels(self):
@@ -344,7 +349,7 @@ class TestRobustness(unittest.TestCase):
         keys.assign_keys(project.manifest["plots"])
         project.source("main.tex", "\\enbfigure{perf:scatter_a_vs_b_2}\n\\enbgallery{perf:scatter*}\n\\enbplot{perf:b_hist/b}\n")
         found = refs.problems(project.folder, project.manifest["plots"])
-        self.assertEqual([("warning", "main.tex:1")], [(severity, text.split(": ")[0].split("/")[-1]) for severity, text in found])
+        self.assertEqual([("warning", "main.tex:1")], [(severity, text.split(": ")[0].replace("\\", "/").split("/")[-1]) for severity, text in found])
         self.assertIn("give the plot a `name=`", found[0][1])
 
     def test_the_files_found_on_disk_can_be_chosen_by_their_names(self):

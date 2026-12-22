@@ -5,6 +5,7 @@ __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2026/11/09"
 
 import collections
+import os
 import re
 import time
 import types
@@ -14,6 +15,8 @@ from unittest import mock
 
 import rich.console
 import rich.text
+
+from full_glyphs import setUpModule  # pylint: disable=unused-import
 
 import enb
 import enb.parallel
@@ -34,6 +37,7 @@ def new_box(rows=10, info=None):
     from unittest import mock
     with mock.patch.object(enb.logger, "level_active", return_value=info):
         return make()
+
 
 
 class TestBarsAreAligned(unittest.TestCase):

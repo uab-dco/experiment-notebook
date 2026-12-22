@@ -67,6 +67,7 @@ import time
 import weakref
 from typing import Optional
 
+from enb import _platform
 import enb
 
 if TYPE_CHECKING:
@@ -1051,7 +1052,7 @@ def system_usage(project_root: str | None = None, now: float | None = None) -> d
                  disk_total=None, disk_used=None, disk_free=None, cpu_count=os.cpu_count(), io_busy=None)
     try:
         import psutil  # pylint: disable=import-outside-toplevel
-        memory, swap = psutil.virtual_memory(), psutil.swap_memory()
+        memory, swap = psutil.virtual_memory(), _platform.swap_memory()
         usage.update(ram_total=memory.total, ram_used=memory.total - memory.available,
                      swap_total=swap.total, swap_used=swap.used)
     except Exception:  # pylint: disable=broad-except

@@ -12,8 +12,9 @@ import subprocess
 import re
 import time
 import platform
-import signal
 
+from enb import _platform
+from enb._platform import timing
 from enb.config import options
 from enb._console.log import logger
 from enb._misc import (get_all_subclasses, class_to_fqn, get_defining_class_name, get_node_ip,
@@ -36,19 +37,17 @@ def _check_output_group(invocation: str, timeout: float | None = None) -> bytes:
     command (e.g., an external codec) would be left running.
     """
     # pylint: disable=consider-using-with
-    own_group = os.name == "posix"
-    process = subprocess.Popen(invocation, shell=True, stdout=subprocess.PIPE, start_new_session=own_group)
-    if own_group:
-        _running_groups.add(process.pid)
+    process = subprocess.Popen(invocation, shell=True, stdout=subprocess.PIPE, **_platform.new_group_options())
+    _running_groups.add(process.pid)
     try:
         try:
             output, _ = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as ex:
-            _kill_group(process, signal.SIGKILL)
+            _platform.kill_group(process.pid)
             ex.output, _ = process.communicate()
             raise
         except BaseException:
-            _kill_group(process, signal.SIGKILL)
+            _platform.kill_group(process.pid)
             process.wait()
             raise
     finally:
@@ -58,24 +57,11 @@ def _check_output_group(invocation: str, timeout: float | None = None) -> bytes:
     return output
 
 
-def _kill_group(process: subprocess.Popen, sig: int) -> None:
-    try:
-        if os.name == "posix":
-            os.killpg(process.pid, sig)
-        else:
-            process.kill()
-    except OSError:
-        pass
-
-
 def kill_running_calls() -> None:
-    """Kill (SIGKILL) all the process groups of the calls being run by this process. It is meant to be
+    """Kill all the process groups of the calls being run by this process. It is meant to be
     called from signal handlers and shutdown code, and it is safe to call at any time."""
     for pgid in list(_running_groups):
-        try:
-            os.killpg(pgid, signal.SIGKILL)
-        except (OSError, AttributeError):
-            pass
+        _platform.kill_group(pgid)
 
 
 def get_status_output_time_memory(invocation: str, expected_status_value: int | None = 0, wall: bool | None = None,
@@ -103,13 +89,14 @@ def get_status_output_time_memory(invocation: str, expected_status_value: int | 
     else:
         time_command = "/usr/bin/time"
 
-    if os.path.isfile(time_command):
+    if not _platform.WINDOWS and os.path.isfile(time_command):
         invocation = f"{time_command} -f 'u%U@s%S@m%M' {invocation} 2>&1"
         memory_available = True
     else:
-        invocation = f"{invocation}"
-        wall = True
         memory_available = False
+        if _platform.WINDOWS or _platform.MACOS:
+            return _measure_without_time_command(invocation, expected_status_value, wall, timeout)
+        wall = True
 
     wall_time_before = time.time()
     try:
@@ -154,6 +141,27 @@ def get_status_output_time_memory(invocation: str, expected_status_value: int | 
         measured_time = wall_time_after - wall_time_before
 
     return status, output, measured_time, measured_memory_kb
+
+
+def _measure_without_time_command(invocation: str, expected_status_value: int | None, wall: bool,
+                                  timeout: float | None) -> tuple[int, str, float, int | None]:
+    """get_status_output_time_memory where there is no GNU time (Windows, and macOS without gtime), measured with
+    :mod:`enb._platform.timing`."""
+    before = time.time()
+    try:
+        result = timing.run(invocation if _platform.WINDOWS else f"{invocation} 2>&1", timeout=timeout,
+                            on_start=_running_groups.add, on_end=_running_groups.discard)
+        status, output, cpu_seconds, peak_kb = result.status, result.output, result.cpu_seconds, result.peak_kb
+    except subprocess.TimeoutExpired as ex:
+        status, output, cpu_seconds, peak_kb = -1, ex.output or f"Timeout exceeded ({timeout})", None, None
+    wall_seconds = time.time() - before
+    if isinstance(output, bytes):
+        output = output.decode("utf-8", errors="replace")
+    output = "\n".join(output.splitlines())
+    if expected_status_value is not None and status != expected_status_value:
+        raise InvocationError(
+            f"status={status} != {expected_status_value}.\nInput=[{invocation}].\nOutput=[{output}]")
+    return status, output, wall_seconds if wall or cpu_seconds is None else cpu_seconds, peak_kb
 
 
 def get_status_output_time(invocation: str, expected_status_value: int | None = 0, wall: bool | None = None,

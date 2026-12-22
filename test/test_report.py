@@ -16,6 +16,7 @@ import unittest
 import enb
 import enb.reports
 from test_cli_help import enb_cli
+from main_guard import guard
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HAS_LATEX = shutil.which("latexmk") is not None or shutil.which("pdflatex") is not None
@@ -69,7 +70,7 @@ class ProjectTestCase(unittest.TestCase):
             with open(path, "wb") as file:
                 file.write(os.urandom(size))
         with open(os.path.join(cls.folder, cls.stage_name), "w", encoding="utf-8") as file:
-            file.write(textwrap.dedent(STAGE))
+            file.write(guard(STAGE))
         result = run_python(cls.folder, cls.stage_name)
         assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
 
@@ -174,7 +175,7 @@ class TestUserDocuments(ProjectTestCase):
 
     def check_lines(self):
         result = run_python(self.folder, self.stage_name, env={enb._stages.CHECK_ENV: "1"})
-        return [line for line in result.stdout.splitlines() if line.strip().startswith("[")]
+        return [line.replace("\\", "/") for line in result.stdout.splitlines() if line.strip().startswith("[")]  # paths with '/'
 
     def test_the_checklist_lists_the_reports_by_their_state(self):
         self.assertIn("[?] no report or slides", "\n".join(self.check_lines()))
@@ -224,11 +225,11 @@ class TestScripts(unittest.TestCase):
             with open(os.path.join(tmp, "report", "mine", "build.py"), "w", encoding="utf-8") as file:
                 file.write("import os\n\ndef build(context):\n    with open(os.path.join(context.output_folder, 'out.txt'), 'w') as f:\n"
                            "        f.write(f'{len(context.figures)} figures, {len(context.data_tables)} tables')\n")
-            script = textwrap.dedent(STAGE).replace("mask*/*.raw", "raw/*.raw") + textwrap.dedent("""
+            script = guard(STAGE.replace("mask*/*.raw", "raw/*.raw") + textwrap.dedent("""
                 enb.run_stage()
                 results = enb.build_report("mine", compile_pdf=False)
                 print("RESULT", [(r.name, r.status) for r in results])
-                """)
+                """))
             with open(os.path.join(tmp, "script.py"), "w", encoding="utf-8") as file:
                 file.write(script)
             result = run_python(tmp, "script.py")

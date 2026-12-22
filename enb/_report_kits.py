@@ -34,6 +34,7 @@ import shutil
 import re
 
 import enb
+from enb import _platform
 from enb._report_refs import latex_escape
 
 #: Folder of the kits that ship with enb
@@ -247,7 +248,7 @@ def new_report(kit: Kit, name: str, project_root: str, title: str | None = None,
     name = reports.normalize_name(name)
     folder = os.path.join(reports.report_root(project_root), name)
     if os.path.exists(folder):
-        raise ValueError(f"{os.path.relpath(folder)} already exists: choose another name or remove it")
+        raise ValueError(f"{_platform.relpath(folder)} already exists: choose another name or remove it")
     values = dict(title=title or os.path.basename(os.path.abspath(project_root)), subtitle=subtitle, authors=authors,
                   date=date or datetime.date.today().isoformat(), name=name)
     shutil.copytree(kit.folder, folder, ignore=shutil.ignore_patterns(KIT_FILE, "__pycache__", ".*"))

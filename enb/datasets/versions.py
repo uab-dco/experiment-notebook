@@ -257,7 +257,7 @@ class ReindexedVersion(ImageVersionTable):
         reindex_path = self.reindexed_name_path(output_path)
         side_info_path = f"{reindex_path}.meta"
         dump_array_bsq(array=reindex_array, file_or_path=reindex_path)
-        with open(side_info_path, "w") as side_info_file:
+        with open(side_info_path, "w", encoding="utf-8") as side_info_file:
             side_info_file.write(json.dumps(
                 obj=dict(original_dtype=str(array.dtype),
                          unique_values=str(list(unique_values)))))

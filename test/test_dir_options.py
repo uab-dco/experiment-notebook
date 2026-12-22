@@ -49,7 +49,7 @@ class TestCreableCheck(unittest.TestCase):
                         action.assert_valid_value(path)
             self.assertEqual(tree(d), ["file"])
 
-    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "root can write anywhere, and on Windows folders can always")
     def test_not_creable(self):
         with tempfile.TemporaryDirectory() as d:
             locked = os.path.join(d, "locked")

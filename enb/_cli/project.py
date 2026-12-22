@@ -119,7 +119,7 @@ def _write_if_missing(path: str, content: str | bytes, executable: bool = False)
         enb.logger.debug(f"Keeping existing {path}")
         return False
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "wb" if isinstance(content, bytes) else "w") as output_file:
+    with open(path, "wb" if isinstance(content, bytes) else "w", encoding="utf-8") as output_file:
         output_file.write(content)
     if executable:
         os.chmod(path, 0o755)
@@ -167,7 +167,7 @@ def _enb_install_info() -> dict[str, Any]:
 
 def _requirements_from_setup(source_root: str) -> list[str]:
     """Return the install_requires list of the setup.py of source_root."""
-    with open(os.path.join(source_root, "setup.py")) as setup_file:
+    with open(os.path.join(source_root, "setup.py"), encoding="utf-8") as setup_file:
         text = setup_file.read()
     match = re.search(r"install_requires\s*=\s*(\[.*?\])", text, re.S)
     return ast.literal_eval(match.group(1)) if match else []
@@ -316,7 +316,12 @@ def _link_enb_source(run_dir: str, shared: str) -> None:
     temporary = link + ".new"
     if os.path.lexists(temporary):
         os.remove(temporary)
-    os.symlink(shared, temporary)
+    try:
+        os.symlink(shared, temporary)
+    except OSError:  # Windows only lets administrators (or with developer mode) make links: a copy of its own
+        shutil.rmtree(link, ignore_errors=True)
+        shutil.copytree(shared, link)
+        return
     os.replace(temporary, link)
 
 
@@ -354,7 +359,7 @@ def prune_shared_sources() -> list[str]:
 
 
 def _write_enb_source_marker(run_dir: str, fingerprints: tuple[str, str]) -> None:
-    with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME), "w") as marker:
+    with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME), "w", encoding="utf-8") as marker:
         marker.write("\n".join(fingerprints) + "\n")
 
 
@@ -373,7 +378,7 @@ def refresh_enb_source(project_dir: str, notes: list[str] | None = None) -> bool
         return False
     source_root = info["source_root"]
     try:
-        with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME)) as marker:
+        with open(os.path.join(run_dir, ENB_SOURCE_MARKER_NAME), encoding="utf-8") as marker:
             stored = tuple(marker.read().split())
     except OSError:
         stored = ()
@@ -418,7 +423,7 @@ def _dependencies_file_text(target_dir: str, requirements: Iterable[str]) -> str
               "# ADD THE PYTHON PACKAGES REQUIRED BY YOUR STAGE SCRIPTS BELOW (one pip requirement per line,\n"
               "# pinned, e.g. tifffile==2026.10.15). The container installs them before enb.\n")
     if os.path.isfile(project_dependencies):
-        with open(project_dependencies) as project_file:
+        with open(project_dependencies, encoding="utf-8") as project_file:
             dependency_lines = merge_dependencies(dependency_lines, project_file.read())
         header = ("# Pinned pip dependencies of enb (versions installed when this file was created), followed by\n"
                   f"# the contents of the project's {DEPENDENCIES_FILE_NAME}. `enb run` writes this file again\n"
@@ -432,7 +437,7 @@ def _write_project_dependencies_hash(target_dir: str) -> None:
     project_dependencies = os.path.join(os.path.abspath(target_dir), DEPENDENCIES_FILE_NAME)
     hash_path = os.path.join(project_run_dir(target_dir), PROJECT_DEPENDENCIES_HASH_NAME)
     if os.path.isfile(project_dependencies):
-        with open(hash_path, "w") as hash_file:
+        with open(hash_path, "w", encoding="utf-8") as hash_file:
             hash_file.write(_file_sha256(project_dependencies) + "\n")
     elif os.path.exists(hash_path):
         os.remove(hash_path)
@@ -448,7 +453,7 @@ def sync_project_dependencies(target_dir: str = ".") -> bool:
     if not (os.path.isfile(project_dependencies) and os.path.isfile(run_dependencies)):
         return False
     try:
-        with open(os.path.join(run_dir, PROJECT_DEPENDENCIES_HASH_NAME)) as hash_file:
+        with open(os.path.join(run_dir, PROJECT_DEPENDENCIES_HASH_NAME), encoding="utf-8") as hash_file:
             stored = hash_file.read().strip()
     except OSError:
         stored = None
@@ -456,7 +461,7 @@ def sync_project_dependencies(target_dir: str = ".") -> bool:
         return False
     requirements = _enb_requirements(_enb_install_info())
     shutil.copy2(run_dependencies, run_dependencies + ".bak")
-    with open(run_dependencies, "w") as output_file:
+    with open(run_dependencies, "w", encoding="utf-8") as output_file:
         output_file.write(_dependencies_file_text(target_dir, requirements))
     _write_project_dependencies_hash(target_dir)
     enb.logger.verbose(f"enb run: {DEPENDENCIES_FILE_NAME} changed, so the container definition's {DEPENDENCIES_FILE_NAME} "
@@ -479,7 +484,7 @@ def add_project_pip_modules(modules: Iterable[str], source_name: str, project_di
     project_dependencies = os.path.join(project_dir, DEPENDENCIES_FILE_NAME)
     if not os.path.isfile(project_dependencies):
         return []
-    with open(project_dependencies) as dependencies_file:
+    with open(project_dependencies, encoding="utf-8") as dependencies_file:
         text = dependencies_file.read()
     existing_names = set()
     for line in text.splitlines():
@@ -488,7 +493,7 @@ def add_project_pip_modules(modules: Iterable[str], source_name: str, project_di
             existing_names.add(re.split(r"[=<>\[; ]", stripped, 1)[0].strip().lower())
     added = [module for module in modules if module.lower() not in existing_names]
     if added:
-        with open(project_dependencies, "a") as dependencies_file:
+        with open(project_dependencies, "a", encoding="utf-8") as dependencies_file:
             if text and not text.endswith("\n"):
                 dependencies_file.write("\n")
             dependencies_file.write(f"# added by `enb install {source_name}`\n")
@@ -653,7 +658,7 @@ def manual_requirements(project_dir: str) -> str:
     run_dir = project_run_dir(project_dir)
     lines = []
     try:
-        with open(os.path.join(run_dir, CONTAINER_FILE_NAME)) as container_file:
+        with open(os.path.join(run_dir, CONTAINER_FILE_NAME), encoding="utf-8") as container_file:
             container_lines = container_file.read().splitlines()
         base = [l.split(None, 1)[1] for l in container_lines if l.startswith("FROM ")]
         if base:
@@ -665,7 +670,7 @@ def manual_requirements(project_dir: str) -> str:
     except OSError:
         pass
     try:
-        with open(os.path.join(run_dir, DEPENDENCIES_FILE_NAME)) as dependencies_file:
+        with open(os.path.join(run_dir, DEPENDENCIES_FILE_NAME), encoding="utf-8") as dependencies_file:
             packages = [l.strip() for l in dependencies_file if l.strip() and not l.startswith("#")]
         if packages:
             lines.append(f"- pip packages ({DEPENDENCIES_FILE_NAME}): " + ", ".join(packages))
@@ -923,7 +928,7 @@ def image_exists(engine: str, image: str) -> bool:
 def image_id(engine: str, image: str) -> str | None:
     """Return the id of the image of the container engine, or None if there is no such image."""
     result = subprocess.run([engine, "image", "inspect", "--format", "{{.Id}}", image], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True, check=False)
+                            stderr=subprocess.DEVNULL, text=True, errors="replace", check=False)
     return result.stdout.strip() or None if result.returncode == 0 else None
 
 
@@ -939,7 +944,7 @@ def remove_replaced_image(engine: str, old_id: str | None, image: str) -> bool:
 def build_is_up_to_date(engine: str, project_dir: str) -> bool:
     """True if the image was built from the current Containerfile and dependencies and still exists."""
     try:
-        with open(os.path.join(project_run_dir(project_dir), BUILD_HASH_NAME)) as hash_file:
+        with open(os.path.join(project_run_dir(project_dir), BUILD_HASH_NAME), encoding="utf-8") as hash_file:
             stored = hash_file.read().strip()
     except OSError:
         return False
@@ -960,7 +965,7 @@ def write_build_hash(project_dir: str) -> None:
     interrupted = []
     previous_handler = signal.signal(signal.SIGINT, lambda signum, frame: interrupted.append(True))
     try:
-        with open(temp_path, "w") as hash_file:
+        with open(temp_path, "w", encoding="utf-8") as hash_file:
             hash_file.write(build_inputs_hash(project_dir) + "\n")
         os.replace(temp_path, final_path)
     finally:
@@ -1048,7 +1053,8 @@ ENB_IMAGE_HISTORY_RE = re.compile(r"/tmp/dependencies\.txt\b|/opt/enb_src\b")
 
 def _engine_output(engine: str, *args: str) -> str:
     """Return the standard output of the container engine. Raise RuntimeError if the command fails."""
-    result = subprocess.run([engine, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    result = subprocess.run([engine, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            errors="replace", check=False)
     if result.returncode != 0:
         raise RuntimeError(f"'{engine} {args[0]}' failed: {result.stderr.strip()}")
     return result.stdout
@@ -1171,14 +1177,14 @@ def local_build_context(project_dir: str) -> str:
         fingerprint = _enb_src_fingerprint(run_dir)
         fingerprint_path = os.path.join(local_dir, ".enb_src.fingerprint")
         try:
-            with open(fingerprint_path) as fingerprint_file:
+            with open(fingerprint_path, encoding="utf-8") as fingerprint_file:
                 stored_fingerprint = fingerprint_file.read().strip()
         except OSError:
             stored_fingerprint = None
         if not os.path.isdir(local_enb_src) or stored_fingerprint != fingerprint:
             shutil.rmtree(local_enb_src, ignore_errors=True)
             shutil.copytree(source_enb_src, local_enb_src, copy_function=_link_or_copy)
-            with open(fingerprint_path, "w") as fingerprint_file:
+            with open(fingerprint_path, "w", encoding="utf-8") as fingerprint_file:
                 fingerprint_file.write(fingerprint + "\n")
     return local_dir
 
@@ -1221,11 +1227,11 @@ MEMORY_LIMIT_UNAVAILABLE_MESSAGE = (
 def memory_limit_unavailable_reason(engine: str) -> str | None:
     """Return None if the container engine can set memory limits for the user, or a short text with the reason why
     it cannot (or why it could not be verified)."""
-    if os.path.basename(engine) != "podman":
+    if os.path.basename(engine) != "podman" or not sys.platform.startswith("linux"):
         return None
     path = f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/cgroup.controllers"
     try:
-        with open(path) as controllers_file:
+        with open(path, encoding="utf-8") as controllers_file:
             controllers = controllers_file.read().split()
     except OSError:
         return "the cgroup controllers of the user could not be read, it may be a cgroup v1 host"
@@ -1306,7 +1312,7 @@ def terminal_args() -> list[str]:
     live screen has the colors that the terminal has: the engine sets TERM=xterm otherwise, which has 16."""
     if not sys.stdout.isatty():
         return []
-    return [arg for name in ("TERM", "COLORTERM") if os.environ.get(name) for arg in ("-e", f"{name}={os.environ[name]}")]
+    return [arg for name in ("TERM", "COLORTERM", "ENB_GLYPHS") if os.environ.get(name) for arg in ("-e", f"{name}={os.environ[name]}")]
 
 
 def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: str, script_args: Sequence[str] = (),
@@ -1326,7 +1332,7 @@ def run_commands(project_dir: str, stages: Iterable[tuple[float, str]], engine: 
     build_context = local_build_context(project_dir)
     commands = [[engine, "build", "-t", image, "-f", os.path.join(build_context, CONTAINER_FILE_NAME), build_context]]
     user_args = ["--userns=keep-id"] if os.path.basename(engine) == "podman" \
-        else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        else (["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else [])
     # A pseudo-terminal (when we have one) makes the stage output, including progress bars, appear in real time
     tty_args = (["-i"] if sys.stdin.isatty() else []) + (["-t"] if sys.stdout.isatty() else [])
     # Symlinks to data outside the project (the recommended way to provide datasets) are mounted where the link points

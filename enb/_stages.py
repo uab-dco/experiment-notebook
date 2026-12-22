@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import enb
+from enb import _platform
 from enb.config import options
 
 if TYPE_CHECKING:
@@ -98,7 +99,7 @@ def _plots_detail(analysis: Any) -> str:
 
 def _short_path(path: str) -> str:
     """`path` relative to the working folder if it is inside it, to keep reports short and free of user names."""
-    relative = os.path.relpath(path)
+    relative = _platform.relpath(path)
     return path if relative.startswith("..") else relative
 
 
@@ -116,7 +117,7 @@ def table_report_lines(table: Table) -> list[str]:
     if not status["persistent"]:
         return []
     name = status["table"]
-    folder = os.path.relpath(status["folder"])
+    folder = _platform.relpath(status["folder"])
     if not status["exists"]:
         text = f"nothing stored yet in {folder}"
         if status.get("expected_rows") is not None:
@@ -185,15 +186,15 @@ def _report_items() -> list[tuple[str, str]]:
     names = enb.reports.available_reports(root)
     if not names:
         return [("?", "no report or slides (no folder with a document in "
-                      f"{os.path.relpath(enb.reports.report_root(root), root)}/): `enb report new <kit> <name>` creates one")]
+                      f"{_platform.relpath(enb.reports.report_root(root), root)}/): `enb report new <kit> <name>` creates one")]
     manifest = _project_manifest(root)
     items = []
     for name in names:
         folder = os.path.join(enb.reports.report_root(root), name)
         main = (_report_kits.read_report_ini(folder) or {}).get("main") or next(
             iter(enb.reports._document_sources(folder) or  # pylint: disable=protected-access
-                 [os.path.relpath(p, folder) for p in _report_refs.sources(folder)[:1]]), "")
-        label = os.path.relpath(os.path.join(folder, main), root) if main else os.path.relpath(folder, root) + "/"
+                 [_platform.relpath(p, folder) for p in _report_refs.sources(folder)[:1]]), "")
+        label = _platform.relpath(os.path.join(folder, main), root) if main else _platform.relpath(folder, root) + "/"
         state, _ = enb.reports.report_state(name, root, manifest)
         if state == "built":
             items.append(("x", f"{label} built (up to date)"))
@@ -330,9 +331,10 @@ def _write_report_manifest() -> None:
         return
     import json  # pylint: disable=import-outside-toplevel
     try:
+        manifest = report_manifest()  # before the file is opened, so that a failure does not leave it empty
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as file:
-            json.dump(report_manifest(), file, indent=1, default=str)
+            json.dump(manifest, file, indent=1, default=str)
     except Exception as error:  # pylint: disable=broad-except
         sys.stderr.write(f"Could not write the report manifest {path}: {error}\n")
 

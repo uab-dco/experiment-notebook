@@ -559,7 +559,7 @@ class Screen:
                 return
             self.active = True
             own_console = console is None
-            self.console = console or rich.console.Console(file=sys.__stdout__, force_terminal=True,
+            self.console = console or terminal.console(file=sys.__stdout__, force_terminal=True,
                                                             color_system=terminal.color_system())
             if own_console and hosted.transcript_path():  # the screen is that of `enb run`: neither taken nor given back
                 self.console.set_alt_screen = lambda enable=True: True
@@ -639,7 +639,7 @@ class Screen:
             if transcript is not None:
                 # What is left in the terminal would be drawn over by the next stage: `enb run` writes it at the end.
                 # From here on, what the stage writes goes there too
-                console = rich.console.Console(file=transcript, force_terminal=True, width=self.console.width,
+                console = terminal.console(file=transcript, force_terminal=True, width=self.console.width,
                                                color_system=terminal.color_system())
                 sys.stdout = sys.stderr = transcript
             for line in self.log_area.visible_lines():

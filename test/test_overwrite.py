@@ -42,7 +42,7 @@ class TimeTable(enb.Table):
 
 class TimeTableExtended(TimeTable):
     def column_c(self, index, row):
-        return time.time_ns()
+        return time.time_ns() // 10 * 10 + index  # unique also where the clock ticks every microsecond
 
 
 class TestOverwriteATable(unittest.TestCase):

@@ -244,7 +244,7 @@ class Experiment(enb.tables.Table):
             csv_dataset_path = os.path.join(
                 options.persistence_dir,
                 f"{self.__class__.__name__}_dataset_persistence.csv")
-        os.makedirs(os.path.dirname(csv_dataset_path), exist_ok=True)
+        os.makedirs(os.path.dirname(csv_dataset_path) or os.curdir, exist_ok=True)
 
         # The file properties table also receives the dataset (if any), as it would with `FilePropertiesTable(dataset=)`
         if dataset_info_table is None:
@@ -282,7 +282,7 @@ class Experiment(enb.tables.Table):
                 options.persistence_dir,
                 f"persistence_{self.__class__.__name__}.csv")
 
-        os.makedirs(os.path.dirname(csv_experiment_path), exist_ok=True)
+        os.makedirs(os.path.dirname(csv_experiment_path) or os.curdir, exist_ok=True)
 
         super().__init__(csv_support_path=csv_experiment_path,
                          index=self.dataset_info_table.indices + [

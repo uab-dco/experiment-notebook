@@ -8,10 +8,10 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 import enb
+from main_guard import guard
 
 ENB_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -169,7 +169,7 @@ class TestPlotSpecs(unittest.TestCase):
 def run_script(folder, text, *args, env=None):
     path = os.path.join(folder, "script.py")
     with open(path, "w", encoding="utf-8") as file:
-        file.write(textwrap.dedent(text))
+        file.write(guard(text))
     return subprocess.run([sys.executable, path, *args], cwd=folder, capture_output=True, text=True, timeout=600,
                           env=dict(os.environ, PYTHONPATH=ENB_ROOT, **(env or {})), check=False)
 
@@ -378,7 +378,7 @@ open("count.txt", "w").write(str(len(data)))
 
     def test_enb_check_command(self):
         with open(os.path.join(self.folder, "s0_stage.py"), "w", encoding="utf-8") as file:
-            file.write(textwrap.dedent(SCRIPT % ("df = table.get_df()", "")))
+            file.write(guard(SCRIPT % ("df = table.get_df()", "")))
         result = subprocess.run([sys.executable, "-m", "enb", "check"], cwd=self.folder, capture_output=True,
                                 text=True, env=dict(os.environ, PYTHONPATH=ENB_ROOT), timeout=600, check=False)
         output = result.stdout

@@ -97,7 +97,7 @@ class MHDCTransformTable(enb.datasets.FileVersionTable, enb.datasets.ImageProper
             invocation_output_path = os.path.join(
                 self.invocation_output_folder,
                 self.__class__.__name__ + "_" + os.path.abspath(os.path.realpath(input_path)).replace(os.sep, "_"))
-            with open(invocation_output_path, "w") as invocation_output_file:
+            with open(invocation_output_path, "w", encoding="utf-8") as invocation_output_file:
                 invocation_output_file.write(f"Input_path: {input_path}\n "
                                              f"Invocation: {invocation}\n "
                                              f"Status: {status}\n "

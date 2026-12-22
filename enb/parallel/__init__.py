@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import atexit
 import os
 import shutil
+import sys
 import tempfile
 import time
 import datetime
@@ -23,6 +24,7 @@ from ..config import options
 from . import _ray
 from . import _interrupt
 from . import _limits
+from enb import _platform
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -223,15 +225,13 @@ class _LostTasks:
             return
         for name in names:
             try:
-                os.kill(int(name), 0)
-                continue  # alive
-            except ProcessLookupError:
-                pass
-            except (OSError, ValueError):
+                if _platform.pid_alive(int(name)):
+                    continue
+            except ValueError:
                 continue
             path = os.path.join(cls.folder, name)
             try:
-                with open(path) as record:
+                with open(path, encoding="utf-8") as record:
                     cls.tasks.setdefault(int(record.read()), now)
                 os.remove(path)
             except (OSError, ValueError):
@@ -245,14 +245,24 @@ class _LostTasks:
         return since is not None and time.monotonic() - since >= cls.GRACE
 
 
-def _run_recorded(folder: str, task: int, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> Any:
-    """In a worker of the pool: note which task starts (see _LostTasks), and run it."""
+def _run_recorded(folder: str, task: int, run_options: dict[str, Any] | None, fun: Callable, args: tuple,
+                  kwargs: dict[str, Any]) -> Any:
+    """In a worker of the pool: note which task starts (see _LostTasks), and run it. `run_options` are the options of
+    the main process, for the workers that did not inherit them (see :func:`_options_for_workers`)."""
+    if run_options is not None:
+        options.update(run_options, trigger_events=False)
     try:
-        with open(os.path.join(folder, str(os.getpid())), "w") as record:
+        with open(os.path.join(folder, str(os.getpid())), "w", encoding="utf-8") as record:
             record.write(str(task))
     except OSError:
         pass
     return fun(*args, **kwargs)
+
+
+def _options_for_workers() -> dict[str, Any] | None:
+    """What the workers of the pool need to have the options of this process. Forked workers have them already (None);
+    on Windows they import the script again, and would miss what it changed while running."""
+    return dict(options.items()) if _platform.WINDOWS else None
 
 
 def grow_local_pool(workers: int) -> None:
@@ -270,6 +280,40 @@ def grow_local_pool(workers: int) -> None:
         enb.logger.warn(f"The pool could not get {workers} processes: {ex!r}")
 
 
+#: The script being run, noted while it runs: Python removes `__main__.__file__` when it ends, and what is computed then
+#: (at exit) still needs it to start the processes of the pool
+_MAIN_SCRIPT = getattr(sys.modules.get("__main__"), "__file__", None)
+
+
+def _restore_main_script() -> None:
+    """Where the processes of the pool import the script again (Windows), say which it is also after it ended. Without
+    this they would not have its globals (e.g., its imports)."""
+    main = sys.modules.get("__main__")
+    if _platform.WINDOWS and _MAIN_SCRIPT and main is not None and getattr(main, "__spec__", None) is None \
+            and getattr(main, "__file__", None) is None:
+        main.__file__ = _MAIN_SCRIPT
+
+
+def _check_main_guard() -> None:
+    """Where the processes of the pool import the script again (Windows), a script that runs its experiment outside
+    `if __name__ == "__main__":` would start it again in each of them, and the pool would replace them for ever. Raise an
+    error that says so instead."""
+    if not _platform.WINDOWS:
+        return
+    main = sys.modules.get("__main__")
+    path = getattr(main, "__file__", None)
+    if path is None or getattr(main, "__spec__", None) is not None:  # not a script (e.g., `python -m ...`)
+        return
+    try:
+        with open(path, encoding="utf-8", errors="replace") as script:
+            guarded = "__main__" in script.read()
+    except OSError:
+        return
+    if not guarded:
+        raise RuntimeError(f'On Windows, what runs the experiment in {path} has to be under `if __name__ == "__main__":`, '
+                           'because the processes that compute the rows import the script again.')
+
+
 class FallbackFuture:
     """The fallback future is invoked when get is called.
     """
@@ -279,6 +323,8 @@ class FallbackFuture:
 
     def __init__(self, fun: Callable, args: tuple, kwargs: dict[str, Any]) -> None:
         if self.__class__.pathos_pool is None:
+            _restore_main_script()
+            _check_main_guard()
             self.__class__.pathos_pool = pathos.pools.ProcessPool(
                 nodes=options.cpu_limit
                 if options.cpu_limit and options.cpu_limit > 0 else None,
@@ -289,7 +335,7 @@ class FallbackFuture:
         self.current_id = self.__class__.current_id
         self.__class__.current_id += 1
         self.pathos_result = self.pathos_pool.apipe(_run_recorded, _LostTasks.record_folder(), self.current_id,
-                                                    fun, args, kwargs)
+                                                    _options_for_workers(), fun, args, kwargs)
 
     def get(self, timeout: float | None = None):
         """Blocking get of the return of the parallelized function. Raise WorkerLostError if the worker running it
