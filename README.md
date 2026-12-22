@@ -1,64 +1,13 @@
-# Experiment Notebook (`enb`)
+<p align="center">
+  <a href="https://uab-dco.github.io/experiment-notebook/"><img src="doc/source/_static/frontpage/enb_logo.png" alt="enb logo" width="160"></a>
+</p>
 
-The `enb` Python (>= 3.10) library is a table-based framework designed to define, run and report computer-based
-experiments.
+<h1 align="center">Experiment NoteBook (<code>enb</code>)</h1>
 
-- Your can create and run any type of (computer-based) experiment. Quickly.
-- You can analyze and plot results produced with your enb experiments. Clearly. You can also reuse previously existing
-  data (e.g., in CSV format).
-- You can easily create reproducible, redistributable software to be shared with others, e.g., as supplementary
-  materials in your publication or project.
-- It runs in parallel, on Linux (fully supported) and, for its core, on macOS and Windows: see
-  [what works where](https://uab-dco.github.io/experiment-notebook/installation.html#platforms-what-works-where).
-  You can use clusters of Linux computers.
-
-## Quick start
-
-The latest stable version of `enb` is available via pip, e.g.,
+<p align="center">Reproducible parallel computer experiments: define, run and report them as tables.</p>
 
     pip install enb
 
-You can use this library in your python scripts by adding:
+**[Documentation, tutorials and examples](https://uab-dco.github.io/experiment-notebook/)**
 
-    import enb
-
-To start a project with two stage scripts, a LaTeX report and Beamer slides that include its plots, run:
-
-    enb init my_experiment
-    cd my_experiment && enb run
-
-`enb run` runs the stages in order in a container (podman or docker), keeps the results in `output/` and builds the
-documents of `report/`; `enb report` lists them and `enb report new <kit> <name>` adds another one.
-
-Several project demos and templates for your experiments are provided with enb. For a list of documentation templates,
-you can run:
-
-    enb install --list documentation
-
-For example, you can try the distributed (although not really accurate)
-[pi approximation project](https://github.com/uab-dco/experiment-notebook/blob/dev/enb/plugins/template_montecarlo_pi/montecarlo_pi_experiment.py):
-
-    enb install montecarlo-pi ./mp
-    ./mp/montecarlo_pi_experiment.py
-
-Or check out the most basic working examples with
-the [basic workflow example](https://github.com/uab-dco/experiment-notebook/blob/dev/enb/plugins/template_basic_workflow_example/basic_workflow.py)
-
-    enb install basic-workflow ./bw
-    ./bw/basic_workflow.py
-
-## Resources
-
-- A tutorial-like **user manual** is available at https://uab-dco.github.io/experiment-notebook.
-
-- You can browse
-  the [detailed installation instructions](https://uab-dco.github.io/experiment-notebook/installation.html).
-
-- A [gallery of plots](https://uab-dco.github.io/experiment-notebook/analyzing_data.html)
-  produced (semi-)automatically produced from enb experiment results and from external CSV files is also available.
-
-- Please refer to the [changelog](https://github.com/uab-dco/experiment-notebook/blob/master/CHANGELOG.md)
-  for the main differences between consecutive `enb` versions.
-
-
-    
+[Changelog](https://github.com/uab-dco/experiment-notebook/blob/master/CHANGELOG.md)
