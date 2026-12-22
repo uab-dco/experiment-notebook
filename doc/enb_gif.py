@@ -139,6 +139,15 @@ class _Glyphs:
         return self.cache[key]
 
 
+#: The box-drawing characters that the borders of the boxes use: (left, right, up, down, heavy). They are drawn by
+#: render() to the edges of their cell, because the line height of the font would leave a gap between the rows
+BOX_LINES = {"─": (1, 1, 0, 0, 0), "━": (1, 1, 0, 0, 1), "│": (0, 0, 1, 1, 0), "┃": (0, 0, 1, 1, 1),
+             "╭": (0, 1, 0, 1, 0), "┌": (0, 1, 0, 1, 0), "╮": (1, 0, 0, 1, 0), "┐": (1, 0, 0, 1, 0),
+             "╰": (0, 1, 1, 0, 0), "└": (0, 1, 1, 0, 0), "╯": (1, 0, 1, 0, 0), "┘": (1, 0, 1, 0, 0),
+             "├": (0, 1, 1, 1, 0), "┤": (1, 0, 1, 1, 0), "┬": (1, 1, 0, 1, 0), "┴": (1, 1, 1, 0, 0),
+             "┼": (1, 1, 1, 1, 0), "╴": (1, 0, 0, 0, 0), "╶": (0, 1, 0, 0, 0)}
+
+
 def render(arguments):
     import pyte
     from PIL import Image, ImageDraw
@@ -184,7 +193,18 @@ def render(arguments):
                 left, top = pad + x * cell_w, bar + y * cell_h
                 if background:
                     pen.rectangle([left, top, left + cell_w - 1, top + cell_h - 1], fill=background)
-                if char.strip():
+                if char in BOX_LINES:
+                    # lines of the borders are drawn to the edges of the cell, so that the rows have no gap between them
+                    left_arm, right_arm, up_arm, down_arm, heavy = BOX_LINES[char]
+                    centre_x, centre_y = left + cell_w // 2, top + cell_h // 2
+                    half = 1 if heavy else 0
+                    if left_arm or right_arm:
+                        pen.rectangle([left if left_arm else centre_x - half, centre_y - half,
+                                       left + cell_w - 1 if right_arm else centre_x + half, centre_y + half], fill=foreground)
+                    if up_arm or down_arm:
+                        pen.rectangle([centre_x - half, top if up_arm else centre_y - half,
+                                       centre_x + half, top + cell_h - 1 if down_arm else centre_y + half], fill=foreground)
+                elif char.strip():
                     pen.text((left, top + cell_h / 2), char, fill=foreground, font=glyphs.font(char, bold), anchor="lm")
         return image
 

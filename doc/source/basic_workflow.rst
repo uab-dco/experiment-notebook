@@ -7,27 +7,47 @@ Basic workflow: |Table|
 
 This page explains the most basic workflow with ``enb`` with a
 `simple example <https://github.com/uab-dco/experiment-notebook/tree/dev/enb/plugins/template_basic_workflow_example>`_.
-In this example, |Table| is subclassed to gather some statistics about a text corpus.
+In this example, |Table| is subclassed to gather some statistics about a text corpus, and the results are plotted.
 You can look at the sources in that link, or install a self-contained version with::
 
    enb install basic-workflow bw
 
+Like all `enb` experiments, the example is one script with four parts: the dataset, the tasks, the experiment and the
+plots. A table has no tasks (each file is one row), so that part is empty here; when you need to compare algorithms or
+parameters, the same script grows into an |Experiment| (:doc:`experiments`).
+A diagram depicting the main stages is shown next. They are addressed one by one in the remainder of this page.
 
-Then, classes from the :mod:`enb.analysis` module are used to summarize and plot the obtained results.
-A diagram depicting these main stages is shown next. These stages are addressed
-one by one in the remainder of this page.
 
-
-.. figure:: img/general_structure.png
+.. figure:: img/general_structure.svg
     :width: 100%
     :alt: Basic steps when using ``enb`` with an |Table| subclass.
     :align: center
 
-    Basic steps when using ``enb`` with an |Table| subclass.
+    Basic steps when using ``enb`` with an |Table| subclass: the dataset (part 1), the tasks and the methods that get a
+    result from each sample (parts 2 and 3), and the plots and tables that report them (part 4).
 
+The whole script
+----------------
 
-**1 - Data curation**
----------------------
+This is the complete template: one file, with the four parts that all `enb` experiments have. It is *declared*: you say
+what the dataset, the table and the plots are, and `enb` computes the table (storing every result) and draws the plots
+when the script ends. There is no loop, no `main` and no call to `get_df()`.
+
+.. literalinclude:: ../../enb/plugins/template_basic_workflow_example/basic_workflow.py
+   :language: python
+   :start-at: import enb
+
+Run it with ``python basic_workflow.py`` (or with ``enb run``, see :doc:`running_stages`). The figures and the tables
+behind them are written in ``output/basic_workflow/``, and the rows of the table are stored in ``output/persistence/``.
+The four parts are explained next.
+
+1. Dataset: the text articles
+-----------------------------
+
+.. literalinclude:: ../../enb/plugins/template_basic_workflow_example/basic_workflow.py
+   :language: python
+   :start-at: # 1. Dataset
+   :end-before: # 2. Tasks
 
 The first step is to gather and curate your data samples.
 For instance, if you work in image processing, each sample could be one
@@ -57,12 +77,8 @@ the following files under the `./data/wiki/` folder:
     scientific_method.txt
 
 
-We tell |enb| that these are our input samples by declaring a dataset: the folder, and nothing else
-(without cohorts, all the files below it are the samples; hidden files are skipped):
-
-.. code-block:: python
-
-    data = enb.Dataset("data/wiki")
+The first line of the script tells |enb| that these are our input samples, by declaring a dataset: the folder, and
+nothing else (without cohorts, all the files below it are the samples; hidden files are skipped).
 
 A dataset can also split its files into named groups (*cohorts*), selected with ``data["name"]``, e.g.
 ``enb.Dataset("data", cohorts={"people": "wiki/[a-m]*.txt", "all_txt": "wiki/*.txt"})``. A cohort is defined by a
@@ -145,10 +161,27 @@ leave them empty, and the rows that were already stored keep their values.
 
 For now our test dataset is all set!
 
-**2 - Simple column definition**
---------------------------------
+2. Tasks: none, each file is one row
+------------------------------------
 
-The second step consists in defining the column functions(s) that produce the desired results.
+.. literalinclude:: ../../enb/plugins/template_basic_workflow_example/basic_workflow.py
+   :language: python
+   :start-at: # 2. Tasks
+   :end-before: # 3. Experiment
+
+A *task* is what is applied to each file with some parameters, e.g., a compression algorithm with a given level. This
+example just measures each file, so there is nothing to vary and the table has one row per file. When you want to
+compare several algorithms or parameter values on every file, an |Experiment| has one row per file and task: see
+:doc:`experiments`, and the compression examples that build on it (:doc:`lossless_compression_example`).
+
+3. Experiment: the table and its columns
+----------------------------------------
+
+.. literalinclude:: ../../enb/plugins/template_basic_workflow_example/basic_workflow.py
+   :language: python
+   :start-at: # 3. Experiment
+   :end-before: # 4. Plots
+
 With |enb| you decide what columns (fields) are computed for each input. Results for each input
 are then automatically stored in a different row per input.
 
@@ -170,26 +203,16 @@ For instance,
 
 creates a `WikiTable` class that contains a `line_count` column. This is all we need for now.
 
-**3 - Retrieving a results table**
-----------------------------------
+The table
+_________
 
-At this point we are ready to retrieve our table of results. We give the dataset to our |Table| subclass
-and call its `get_df` method:
+We give the dataset to our |Table| subclass (``table = WikiTable(dataset=data)``). Nothing is computed yet: |enb| computes the
+rows, in parallel and only those that are missing, when the plots of part 4 are drawn (or earlier, if you call
+:func:`enb.run_stage`).
 
-.. code-block:: python
-
-    table = WikiTable(dataset=data)
-    result_df = table.get_df()
-
-Here, `result_df` is a |DataFrame| instance with one row per file in the dataset.
-You can use it directly as the full-fledged |pandas| dataframe it is. For instance, you can access and print the
-`line_count` column as follows:
-
-.. code-block:: python
-
-    print(result_df[["index", "line_count"]])
-
-Which should produce something similar to the following:
+The result is a |DataFrame| with one row per file in the dataset, a full-fledged |pandas| dataframe. If you want to look at
+it yourself, e.g., in an interactive session, ``table.get_df()`` returns it, and printing ``result_df[["index", "line_count"]]``
+should produce something similar to the following:
 
 .. code-block:: text
 
@@ -202,7 +225,7 @@ Which should produce something similar to the following:
 .. _sec_row_keys:
 
 How rows are identified
-~~~~~~~~~~~~~~~~~~~~~~~
+_______________________
 
 Each row is identified by the values of its key fields, the columns named by the ``index`` argument of the table
 (one field called ``index`` by default). `get_df` returns a dataframe indexed by those values themselves, so
@@ -264,69 +287,10 @@ The columns are all the keys of the rows. Values are written with ``str()``, so 
     results are not reused by the analysis.
 
 
-**4 - Data analysis and plotting**
-----------------------------------
+More columns
+____________
 
-You declare what you want to see, and |enb| draws it when the script ends (or earlier, if you call
-:func:`enb.run_stage`):
-
-.. code-block:: python
-
-    analysis = enb.Analysis(table)
-    analysis.plot(enb.analysis.Histogram("line_count"))
-
-By default, a histogram shows the distribution of the values of the column, in addition to the average and
-+/- 1 standard deviation error bars. All the figures declared in one analysis are drawn in one parallel batch,
-as PDF and PNG files in the ``output/<script name>/`` folder, with the tables behind them next to them (the same base name).
-
-.. note::
-    * The :doc:`analyzing_data` page provides detailed information on how to analyze and plot
-      different types of data with |enb|, using the |analysis| module (the plot declarations of this page are
-      shortcuts to those analyzers).
-    * An analysis can also be given a |DataFrame| directly, e.g. one read from a CSV file produced by another tool:
-      ``enb.Analysis(df=my_df)``.
-    * A table can own its inputs, files or not, and then be analyzed directly:
-      ``enb.Analysis(MyTable(dataset=range(2, 100)))``. ``enb.Analysis(table)`` also works right after
-      ``table.get_df(target_indices=...)``.
-    * Prefer pandas, numpy or matplotlib for something |enb| does not draw? ``result_df`` is a plain dataframe;
-      you can also export it to CSV (``enb csv``) and use R, SPSS or any other tool.
-
-Plots can group the rows by the value of a column. If the ``status`` column is defined in the ``WikiTable`` class
-as shown in the full script below, then
-
-.. code-block:: python
-
-    analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
-
-draws one histogram per status. Other plots are declared in the same way (``enb.analysis.Scatter("line_count",
-"word_count")``, ``enb.analysis.Boxplot``, ``enb.analysis.MeanBars``, ``enb.analysis.Line``, ``enb.analysis.Colormap``, ``enb.analysis.JointTable``), and accept
-``baseline=`` (compare every group against one of them) and ``where=`` (a pandas query that selects the rows).
-
-Changing the dataframe before plotting is done with a named transformation, which is selected by name, so that
-plots are still declared with a single line each:
-
-.. code-block:: python
-
-    analysis.transform("long_articles", lambda df: df[df.line_count > 400])
-    analysis.plot(enb.analysis.Histogram("word_count"), transform="long_articles")
-
-A sample plot produced by this `full script <https://raw.githubusercontent.com/uab-dco/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_ is shown next.
-
-.. figure:: _static/basic_workflow/ScalarNumericAnalyzer_word_count_groupby-status_histogram.png
-    :width: 100%
-
-.. note::
-    **What this declarative style does not cover (yet).** (1) ``Analysis`` plots one table; to compare tables
-    from different experiments, build one dataframe (e.g. with ``pandas.concat``) and give it with ``df=``.
-    (2) Options of the analyzers that have no counterpart in the plot declarations are passed on as they are, without being checked beforehand. (3) Only the plots declared with ``enb.<Plot>`` are covered; anything else (the
-    ``enb.analysis`` analyzers used directly, custom ones) keeps working exactly as before.
-
-
-**5 - Adding more columns**
----------------------------
-
-So far, our `WikiTable` class has defined a single column of information, that is computed
-for each input index. Each input index is then stored in its own row.
+Each column of our `WikiTable` class is computed for each input index, and each input index is stored in its own row.
 You can extend your |Table| subclasses with as many columns as needed.
 To do so you can inherit from other |Table| classes, and/or define new columns.
 
@@ -342,30 +306,8 @@ automatically contains all columns defined for `WikiTable`:
 
 
 To **define custom columns** for your class, you can add `column_*` methods
-to your |Table| subclass as in Section 2, or you can use the @enb.tables.column_function decorator
-as in the following example:
-
-  .. code-block:: python
-
-    class WikiTable(enb.Table):
-        # Methods that start with column_ are automatically recognized as such.
-        # They just need to return the intended value.
-        def column_line_count(self, file_path, row):
-            with open(file_path, "r") as input_file:
-                return sum(1 for line in input_file)
-
-        # More information about a column can be provided
-        # Several column names and/or enb.tables.ColumnProperties instances
-        # can also be passed as *args to the decorator to define multiple columns
-        @enb.tables.column_function(
-            enb.tables.ColumnProperties(name="word_count", label="Word count", plot_min=0),
-            "status")
-        def set_word_count(self, file_path, row):
-            with open(file_path, "r") as input_file:
-                contents = input_file.read()
-                row["word_count"] = len(contents.split())
-                row["status"] = "dead" if "death_place" in contents.lower() else "alive"
-
+to your |Table| subclass, as `column_line_count` in the script above, or you can use the @enb.tables.column_function
+decorator, as `set_word_count` does to define two columns (`word_count` and `status`) with one method.
 
 The @enb.tables.column_function decorator is the most general way of defining new
 columns. In general, to employ it:
@@ -404,7 +346,7 @@ columns. In general, to employ it:
 .. _sec_column_types:
 
 The type of a column
-~~~~~~~~~~~~~~~~~~~~
+____________________
 
 All the values of a column have one type (``int`` and ``float`` together are one type: numbers). A row with a value of
 another type is a **failed row**, like one whose column function raises: it is not stored, a later run computes it
@@ -428,49 +370,50 @@ So, if you change the type that a column returns, compute all its rows again wit
 stored for any row (e.g., every row returns a numpy array) is an error that stops the script, as it is not the fault
 of one row.
 
-|
+4. Plots: histograms and a scatter plot
+---------------------------------------
 
-Putting everything together, here's the `full source code <https://raw.githubusercontent.com/uab-dco/experiment-notebook/master/enb/plugins/template_basic_workflow_example/basic_workflow.py>`_
-of this basic workflow example:
+.. literalinclude:: ../../enb/plugins/template_basic_workflow_example/basic_workflow.py
+   :language: python
+   :start-at: # 4. Plots
+
+You declare what you want to see, and |enb| draws it when the script ends (or earlier, if you call
+:func:`enb.run_stage`). By default, a histogram shows the distribution of the values of the column, in addition to the average and
++/- 1 standard deviation error bars. All the figures declared in one analysis are drawn in one parallel batch,
+as PDF and PNG files in the ``output/<script name>/`` folder, with the tables behind them next to them (the same base name).
+
+.. note::
+    * The :doc:`analyzing_data` page provides detailed information on how to analyze and plot
+      different types of data with |enb|, using the |analysis| module (the plot declarations of this page are
+      shortcuts to those analyzers).
+    * An analysis can also be given a |DataFrame| directly, e.g. one read from a CSV file produced by another tool:
+      ``enb.Analysis(df=my_df)``.
+    * A table can own its inputs, files or not, and then be analyzed directly:
+      ``enb.Analysis(MyTable(dataset=range(2, 100)))``. ``enb.Analysis(table)`` also works right after
+      ``table.get_df(target_indices=...)``.
+    * Prefer pandas, numpy or matplotlib for something |enb| does not draw? ``result_df`` is a plain dataframe;
+      you can also export it to CSV (``enb csv``) and use R, SPSS or any other tool.
+
+Plots can group the rows by the value of a column. The second plot of the script, with ``group_by="status"``,
+draws one histogram per status (the ``status`` column is defined in the ``WikiTable`` class). Other plots are declared in the same way (``enb.analysis.Scatter("line_count",
+"word_count")``, ``enb.analysis.Boxplot``, ``enb.analysis.MeanBars``, ``enb.analysis.Line``, ``enb.analysis.Colormap``, ``enb.analysis.JointTable``), and accept
+``baseline=`` (compare every group against one of them) and ``where=`` (a pandas query that selects the rows).
+
+Changing the dataframe before plotting is done with a named transformation, which is selected by name, so that
+plots are still declared with a single line each:
 
 .. code-block:: python
 
-    import enb
+    analysis.transform("long_articles", lambda df: df[df.line_count > 400])
+    analysis.plot(enb.analysis.Histogram("word_count"), transform="long_articles")
 
+A sample plot produced by the script is shown next.
 
-    class WikiTable(enb.Table):
-        # Methods that start with column_ are automatically recognized as such.
-        # They just need to return the intended value.
-        def column_line_count(self, file_path, row):
-            with open(file_path, encoding="utf-8", mode="r") as input_file:
-                return sum(1 for line in input_file)
+.. figure:: _static/basic_workflow/histogram_word_count_by_status.png
+    :width: 100%
 
-        # More information about a column can be provided
-        # Several column names and/or enb.tables.ColumnProperties instances
-        # can also be passed as *args to the decorator to define multiple columns
-        @enb.tables.column_function(
-            enb.tables.ColumnProperties(name="word_count", label="Word count", plot_min=0),
-            "status")
-        def set_word_count(self, file_path, row):
-            with open(file_path, mode="r", encoding="utf-8") as input_file:
-                contents = input_file.read()
-                row["word_count"] = len(contents.split())
-                row["status"] = "dead" if "death_place" in contents.lower() else "alive"
-
-
-    # Step 1: the samples (all the files below the folder)
-    data = enb.Dataset("data/wiki")
-
-    # Step 2: the table, computed for those samples
-    table = WikiTable(dataset=data)
-    result_df = table.get_df()
-
-    # Show part of the returned table for the documentation.
-    print(result_df[["index", "line_count"]])
-
-    # Step 3: the plots (enb draws them when the script ends)
-    analysis = enb.Analysis(table)
-    analysis.plot(enb.analysis.Histogram("line_count"))
-    analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
-    analysis.plot(enb.analysis.Scatter("line_count", "word_count"))
-
+.. note::
+    **What this declarative style does not cover (yet).** (1) ``Analysis`` plots one table; to compare tables
+    from different experiments, build one dataframe (e.g. with ``pandas.concat``) and give it with ``df=``.
+    (2) Options of the analyzers that have no counterpart in the plot declarations are passed on as they are, without being checked beforehand. (3) Only the plots declared with ``enb.<Plot>`` are covered; anything else (the
+    ``enb.analysis`` analyzers used directly, custom ones) keeps working exactly as before.

@@ -60,34 +60,52 @@ in a simple way. You just need to:
    that will be produced.
 3. Redefine its :meth:`enb.datasets.FileVersionTable.version` method, which transforms a single
    input into and output, and
-4. Instantiate your subclass (specify the input and output dirs) and run its `get_df` method.
+4. Instantiate your subclass (specify the input and output dirs). The files are versioned when the table is computed,
+   e.g., when the plots declared on it are drawn at the end of the script.
 
-The following toy example shows how to normalize all text files in an input directory
-converting them to lowercase and removing leading and trailing spaces from each line:
+The following toy example normalizes all text files in an input directory
+converting them to lowercase and removing leading and trailing spaces from each line. Like all `enb` scripts, it
+has four parts and it is *declared*: there is no call to `get_df()`.
 
-.. code-block:: python
+.. literalinclude:: ../../enb/plugins/template_file_version_lowercase_example/file_version_example_lowercase.py
+   :language: python
+   :start-at: import enb
 
-    import enb
+1. Dataset: the files to version
+________________________________
 
-    # 1 - Definition of the FileVersionTable subclass
-    class TextNormalizationTable(enb.datasets.FileVersionTable):
-        # 2 - Input file extension definition
-        dataset_files_extension = "txt"
+.. literalinclude:: ../../enb/plugins/template_file_version_lowercase_example/file_version_example_lowercase.py
+   :language: python
+   :start-at: # 1. Dataset
+   :end-before: # 2. Tasks
 
-        # 3 - Redefinition of the version method
-        def version(self, input_path, output_path, row):
-            with open(input_path, "r") as input_file, open(output_path, "w") as output_file:
-                contents = input_file.read()
-                output_file.write("\n".join(l.lower().strip() for l in contents.splitlines()))
+2. Tasks: none, one transformation
+__________________________________
 
+.. literalinclude:: ../../enb/plugins/template_file_version_lowercase_example/file_version_example_lowercase.py
+   :language: python
+   :start-at: # 2. Tasks
+   :end-before: # 3. Experiment
 
-    if __name__ == '__main__':
-        # 4 - Instantiation and execution
-        tnt = TextNormalizationTable(
-            original_base_dir="original_data",
-            version_base_dir="versioned_data",
-            csv_support_path="")
-        tnt.get_df()
+3. Experiment: the versioning table
+___________________________________
+
+.. literalinclude:: ../../enb/plugins/template_file_version_lowercase_example/file_version_example_lowercase.py
+   :language: python
+   :start-at: # 3. Experiment
+   :end-before: # 4. Plots
+
+Steps 1 to 4 above are the subclass, its extension, its `version` method and its instantiation.
+
+4. Plots: the versioned files
+_____________________________
+
+.. literalinclude:: ../../enb/plugins/template_file_version_lowercase_example/file_version_example_lowercase.py
+   :language: python
+   :start-at: # 4. Plots
+
+Plotting a column of the table makes `enb` compute it, and that creates the versioned files. Any column of the
+:class:`enb.datasets.FilePropertiesTable` (e.g., the size of each versioned file) can be plotted or used in a report.
 
 This code is made available as a plugin named `file_version_example`
 (see :doc:`image_compression_plugins` for more information about installing

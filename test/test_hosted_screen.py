@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import rich.console
+
 from test_all import options  # pylint: disable=unused-import
 
 import enb
@@ -90,6 +92,37 @@ class TestHostScreen(unittest.TestCase):
                 kept = transcript.read()
             self.assertIn("a row of the log", kept)
             self.assertIn("printed after the screen", kept)
+
+    def test_a_box_written_after_the_screen_of_a_stage_goes_to_the_transcript(self):
+        """The box that ends the run (stages and tables) is written after the screen of the last stage is stopped: it
+        must reach the transcript that `enb run` writes at the end, and not the terminal under the screen of `enb run`."""
+        terminal = Terminal()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sys, "__stdout__", terminal):
+            path = os.path.join(folder, hosted.TRANSCRIPT_NAME)
+            stdout, stderr = sys.stdout, sys.stderr
+            hosted._Stage.transcript = path  # pylint: disable=protected-access
+            stage = screen_module.Screen()
+            # The console of the last table, as in a real run: it writes to the terminal
+            last_console = mock.patch.object(enb._console.progress.ConsoleReporter, "console",
+                                             rich.console.Console(file=terminal, force_terminal=True))
+            last_console.start()
+            try:
+                stage.start()
+                stage.stop()
+                enb._console.boxes.print_box(dict(kind="startup", title="enb", stages=[
+                    dict(label="0", state="done", seconds=1.5, name="a stage", description=None, fraction=1.0)],
+                    settings={}, nodes=[]), sys.stdout)
+            finally:
+                stage.stop()
+                last_console.stop()
+                sys.stdout, sys.stderr = stdout, stderr
+                if hosted._Stage.stream is not None:  # pylint: disable=protected-access
+                    hosted._Stage.stream.close()  # pylint: disable=protected-access
+                hosted._Stage.transcript = hosted._Stage.stream = None  # pylint: disable=protected-access
+            with open(path) as transcript:
+                kept = transcript.read()
+            self.assertIn("Stages", kept)
+            self.assertNotIn("Stages", terminal.getvalue())
 
 
 if __name__ == "__main__":

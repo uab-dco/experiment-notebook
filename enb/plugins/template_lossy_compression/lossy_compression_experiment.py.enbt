@@ -4,126 +4,53 @@
 See https://uab-dco.github.io/experiment-notebook/lossy_compression_example.html
 for additional information.
 """
-
-import os
 import sys
 
 import enb
-from enb.config import options
+import plugins  # imports all the plugins installed under ./plugins, e.g., with: enb install jpeg plugins/jpeg
 
-# All plugins with codecs installed under plugins/ are automatically imported
-import plugins
+# 1. Dataset: the input files
+# All the *.raw files under ./datasets, in any subfolder. Their names carry the geometry, e.g., u8be-1x128x256.
+data = enb.Dataset("datasets")
+
+# 2. Tasks: what is applied to each file
+# One family of tasks per codec: the same codec with several parameters, which makes one curve in the plots. The
+# codecs are the ones that are installed under ./plugins: enb install jpeg plugins/jpeg, enb install vvc plugins/vvc
+# (run `enb install --list codec` to see all the codecs; add your own families here).
+codecs, families = [], []
+if hasattr(plugins, "jpeg"):
+    jpegls_family = enb.experiments.TaskFamily("JPEG-LS")
+    for max_error in range(2, 17):
+        codec = plugins.jpeg.JPEG_LS(max_error=max_error)
+        jpegls_family.add_task(codec.name, codec.label)
+        codecs.append(codec)
+    families.append(jpegls_family)
+if hasattr(plugins, "vvc"):
+    vvc_family = enb.experiments.TaskFamily("VVC")
+    for qp in range(1, 52, 3):
+        codec = plugins.vvc.VVC_lossy(qp=qp)
+        vvc_family.add_task(codec.name, codec.label)
+        codecs.append(codec)
+    families.append(vvc_family)
+if not codecs:
+    enb.logger.error("No codec has been installed under ./plugins. Try `enb install --list codec` for the available "
+                     "ones, and install them, e.g., with `enb install jpeg plugins/jpeg`.")
+    sys.exit(1)
 
 
+# 3. Experiment: every task on every file, plus (optionally) columns of our own
 class LossyExperiment(enb.compression.LossyCompressionExperiment):
-    """Custom data columns can be defined in this class.
-    If no columns are defined, enb.compression.LossyCompressionExperiment can
-    be used directly when instantiating the experiment.
-    """
-    pass
+    """Columns of our own are defined here as methods named column_<name>(self, sample, row). The experiment already
+    has the rate (bpppc), the distortion (pae, psnr_dr, ...) and the times of every codec on every file."""
 
 
-if __name__ == '__main__':
-    # Many flags are defined in enb.config.options based on the CLI arguments
-    # with which this script is invoked. Run with -h for a full description.
-    options.verbose = max(1, options.verbose)
+experiment = LossyExperiment(codecs=codecs, task_families=families, dataset=data)
 
-    # Temporary compressed and reconstructed files are saved under options.base_tmp_dir.
-    # By default, a memory disk is used if possible. This can be set to a physical partition if
-    # temporary files are expected to be larger than the memory (swap may be used).
-    # options.base_tmp_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp")
-
-    # By default, Experiments and other Table subclasses read input samples from options.base_dataset_dir,
-    # which defaults to ./datasets. This can be uncommented to use other datasets. Make sure to set
-    # the Experiment or Table instances' dataset_files_extension member to filter the desired files.
-    # options.base_dataset_dir = "./datasets"
-
-    # Compression experiments use Codecs as ExperimentTask subclasses. A list of codec
-    # instances (each with their desired parameters) needs to be created.
-    # You can install new codecs (run `enb install --list` to see a list of all available plugins)
-    # into ./plugins and instantiate them at will.
-    codecs = []
-    task_families = []
-
-    # You can install the JPEG-LS plugin with `enb install jpeg plugins/jpeg`
-    # jpegls_family = enb.experiments.TaskFamily("JPEG-LS")
-    # for max_error in range(2, 17):
-    #     codec = plugins.jpeg.JPEG_LS(max_error=max_error)
-    #     jpegls_family.add_task(codec.name, codec.label)
-    #     codecs.append(codec)
-    # task_families.append(jpegls_family)
-
-    # You can install the VVC plugin with `enb install vvc plugins/vvc`
-    # vvc_family = enb.experiments.TaskFamily("VVC")
-    # for qp in range(1, 52, 3):
-    #     codec = plugins.vvc.VVC_lossy(qp=qp)
-    #     vvc_family.add_task(codec.name, codec.label)
-    #     codecs.append(codec)
-    # task_families.append(vvc_family)
-
-    if not codecs:
-        enb.logger.error("No codec has been defined, nor installed under ./plugins. "
-                         "Try `enb install --list codec` for a list of "
-                         "available plugins. You can change 'codec' for any other search string.")
-        sys.exit(1)
-    task_families = task_families if task_families else None
-
-    # Create experiment.
-    exp = LossyExperiment(codecs=codecs, task_families=task_families)
-
-    # Generate pandas dataframe with results. Persistence is automatically added
-    df = exp.get_df()
-
-    # Selection of potentially relevant columns. You can use any of the columns available in
-    # the experiment class (including any column you defined, e.g., in the LossyExperiment class above).
-    scalar_columns = [
-        "compression_ratio_dr",
-        "bpppc",
-        "compression_efficiency_1byte_entropy",
-        "compression_time_seconds",
-        "decompression_time_seconds",
-        "pae",
-        "psnr_bps", "psnr_dr"]
-    column_pairs = [
-        ("bpppc", "pae"),
-        ("bpppc", "psnr_dr"),
-        ("bpppc", "compression_time_seconds"),
-        ("bpppc", "decompression_time_seconds"),
-    ]
-    # Scalar column analysis
-    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
-    scalar_analyzer.show_x_std = True
-    scalar_analyzer.sort_by_average = True
-    scalar_analyzer.show_individual_samples = False
-    scalar_analyzer.show_global = False
-
-    plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plots", "plots_lossy")
-    column_properties = exp.joined_column_to_properties
-    column_properties["pae"].plot_max = 10
-    scalar_analyzer.get_df(
-        full_df=df,
-        target_columns=scalar_columns,
-        column_to_properties=exp.joined_column_to_properties,
-        group_by="task_label",
-        selected_render_modes={"histogram"},
-        output_plot_dir=plot_dir,
-        fig_height=8,
-        show_grid=True,
-    )
-
-    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer()
-    twoscalar_analyzer.show_individual_samples = False
-    twoscalar_analyzer.show_global = False
-    twoscalar_analyzer.get_df(
-        full_df=df,
-        target_columns=column_pairs,
-        column_to_properties=exp.joined_column_to_properties,
-        group_by=task_families,
-        selected_render_modes={"line"},
-        output_plot_dir=plot_dir,
-        show_grid=True,
-    )
-
-    print("Experiment complete. You can check the results "
-          f"at {options.plot_dir} and {options.analysis_dir}. "
-          f"Raw data is stored for persistence in {options.persistence_dir}.")
+# 4. Plots: declared, and drawn when the stage ends
+# Any column of the experiment can be plotted. Each plot is written, with the table behind it, under
+# output/<name of this script>/. Each family is a line, with one point for every one of its tasks.
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.analysis.Line("bpppc", "pae", group_by=families, show_grid=True))
+analysis.plot(enb.analysis.Line("bpppc", "psnr_dr", group_by=families, show_grid=True))
+analysis.plot(enb.analysis.Line("bpppc", "compression_time_seconds", group_by=families, show_grid=True))
+analysis.plot(enb.analysis.Line("bpppc", "decompression_time_seconds", group_by=families, show_grid=True))

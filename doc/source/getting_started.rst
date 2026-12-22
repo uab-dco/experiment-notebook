@@ -44,15 +44,23 @@ Write ``tour1.py``:
     import enb
     from plugins import LZMA, BZIP2
 
+    # 1. Dataset: the input files
     data = enb.Dataset("datasets")
-    experiment = enb.compression.LosslessCompressionExperiment(
-        codecs=[LZMA(), BZIP2()], dataset=data)
 
+    # 2. Tasks: what is applied to each file
+    codecs = [LZMA(), BZIP2()]
+
+    # 3. Experiment: every task on every file
+    experiment = enb.compression.LosslessCompressionExperiment(codecs=codecs, dataset=data)
+
+    # 4. Plots: declared, and drawn when the script ends
     analysis = enb.Analysis(experiment)
     analysis.plot(enb.analysis.MeanBars("bpppc", group_by="task_label"))
 
-and run it with ``python tour1.py``. There is no ``main``, no loop and no ``get_df()``: you declared *what* you want, and
-|enb| computes the table (every image with every codec, in parallel) and draws the figure when the script ends.
+and run it with ``python tour1.py``. There is no ``main``, no loop and no ``get_df()``: you declared *what* you want, in the
+four parts that every experiment has (dataset, tasks, experiment and plots), and |enb| computes the table (every image
+with every codec, in parallel) and draws the figure when the script ends. The sessions that follow change one part at a
+time; the :doc:`showcase` has the complete picture.
 
 .. figure:: _static/walkthrough_b/first_result.png
     :width: 70%
@@ -120,24 +128,27 @@ Both are command-line options of every script, and you can also put them in an `
 Session 3: your own measurements and parameter sweeps (10 minutes)
 ------------------------------------------------------------------
 
-A column is a method. Subclass the experiment, add one, and compare several levels of one codec at once:
+A column is a method of the experiment (part 3), and several levels of one codec are just more tasks (part 2). Subclass the experiment, add a column, and compare several levels of one codec at once:
 
 .. code-block:: python
 
     import enb
     from plugins import LZMA, BZIP2
 
+    # 1. Dataset: the input files, in two cohorts
     data = enb.Dataset("datasets", cohorts={"8bit": "*u8*.raw", "16bit": "*u16*.raw"})
 
+    # 2. Tasks: BZIP2 and LZMA at three levels
+    codecs = [BZIP2()] + [LZMA(compression_level=level) for level in (1, 5, 9)]
 
+    # 3. Experiment: every task on every file, plus a column of our own
     class MyExperiment(enb.compression.LosslessCompressionExperiment):
         def column_space_saving_percent(self, sample, row):
             return 100 * (1 - 1 / row["compression_ratio_dr"])
 
-
-    codecs = [BZIP2()] + [LZMA(compression_level=level) for level in (1, 5, 9)]
     experiment = MyExperiment(codecs=codecs, dataset=data)
 
+    # 4. Plots: declared, and drawn when the script ends
     analysis = enb.Analysis(experiment)
     analysis.plot(enb.analysis.Boxplot("space_saving_percent", group_by="task_label"))
     analysis.plot(enb.analysis.Scatter("bpppc", "compression_time_seconds", group_by="task_label",

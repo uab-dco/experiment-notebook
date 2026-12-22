@@ -7,6 +7,7 @@ the examples are defined, and the plots of the code examples are produced by run
 
 Usage (from this folder, with enb importable):
     python3 frontpage_gallery.py
+    FRONTPAGE_ONLY=scatter,rep_run python3 frontpage_gallery.py   # rewrite the png/gif files of those slides only
 
 The data are synthetic and generated here: 6 small raw images, 12 small text files and the codecs of the `zip` plugin
 (`enb install zip`). Writes source/_static/frontpage/gallery/<name>.png and source/_frontpage_carousel.html (which
@@ -27,6 +28,8 @@ import pygments
 import pygments.formatters
 import pygments.lexers
 from PIL import Image
+
+import frontpage_reports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "source", "_static", "frontpage", "gallery")
@@ -248,7 +251,7 @@ GOALS = {
     "compression": "Which codec gives the best quality for a given rate?",
     "hbar": "Compare the codecs at a glance",
     "baseline": "Each codec against a baseline: the difference to LZMA level 5, by image size",
-    "scatter": "Rate against time, one color per codec",
+    "scatter": "Declare a plot, enb draws it: rate against time, one color per codec",
     "boxplot": "The spread over the images, not only the mean",
     "histogram": "Do 8-bit and 16-bit images behave differently?",
     "line": "Does the entropy predict what a codec reaches?",
@@ -259,7 +262,12 @@ GOALS = {
     "contour": "The same profile as filled contour lines, as in an efficiency map",
     "table": "LaTeX tables for the paper, and CSV",
     "dict": "Which pixel values does each kind of image use? Cells holding dictionaries, plus a reference line",
-    "ieee": "The same figure, IEEE journal style",
+    "ieee": "The same figure, IEEE journal style, ready for the paper",
+    "rep_latex": "Reports: a LaTeX text that asks for the plots and tables by key",
+    "rep_md": "The same in Markdown: PDF and a single HTML page",
+    "rep_slides": "Slides: a Beamer frame with a plot, always the current one",
+    "rep_paper": "Papers: start from a kit (IEEE, ACM, Elsevier) and ask for the plots by key",
+    "rep_run": "enb run rebuilds only the reports whose plots changed",
     "store_blocks": "Standard Parquet, saved as you compute",
     "csv": "CSV for any spreadsheet",
     "store_copy": "Copy the folder; read it on any platform",
@@ -378,7 +386,9 @@ df = Collatz().get_df(target_indices=range(15_000))
 PANELS = [
     ("flexible", ["birthday", "compression", "texts", "music", "ports", "pi", "surface", "contour", "facets"]),
     ("reproducible", ["layout", "store_blocks", "store_copy", "csv", "table"]),
-    ("plotting", ["boxplot", "scatter", "table", "baseline", "hbar", "histogram", "cdf", "facets", "line", "colormap", "surface", "contour", "dict", "ieee"]),
+    # Automatic analysis (the plots and tables that enb draws from the experiment), then their embedding in documents
+    ("reports", ["scatter", "boxplot", "baseline", "table", "histogram", "ieee",
+                 "rep_latex", "rep_md", "rep_slides", "rep_paper", "rep_run"]),
     ("fast", ["rows", "cluster", "limits", "dispatcher"]),
     ("multisession", ["sessions", "interrupted", "resume"]),
 ]
@@ -415,7 +425,8 @@ SVG_COPY = '''<svg viewBox="0 0 560 270" role="img" aria-label="Copy the folder 
 
 def highlight(code, lexer="python"):
     lexer = {"python": pygments.lexers.PythonLexer(), "bash": pygments.lexers.BashLexer(),
-             "text": pygments.lexers.TextLexer(), "latex": pygments.lexers.TexLexer()}[lexer]
+             "text": pygments.lexers.TextLexer(), "latex": pygments.lexers.TexLexer(),
+             "markdown": pygments.lexers.MarkdownLexer()}[lexer]
     return pygments.highlight(code, lexer, pygments.formatters.HtmlFormatter(cssclass="highlight")).rstrip("\n")
 
 
@@ -465,11 +476,21 @@ def make_data(folder):
                    stderr=subprocess.DEVNULL)
 
 
+#: Names of the slides whose files (png, gif) are rewritten: by default all; ``FRONTPAGE_ONLY=scatter,rep_run`` (comma-separated)
+#: rewrites only those and leaves the files of the others as they are (the examples are all run anyway, and the html is always complete)
+ONLY = {name for name in os.environ.get("FRONTPAGE_ONLY", "").split(",") if name} or None
+
+
+def selected(name):
+    """Whether the files of the slide `name` are written in this run (see ONLY)."""
+    return ONLY is None or name in ONLY
+
+
 ENB_GIF = os.environ.get("ENB_GIF", os.path.join(HERE, "enb_gif.py"))  # records a terminal (tmux) and renders the GIF
 #: Examples whose execution is captured as a terminal GIF: name -> size of the terminal (columns x rows). The captures are
 #: real runs of `enb run <script> -vv` (the live screen of enb run) typed in a terminal (tmux, see enb_gif.py), in a project
 #: where the container image of enb run was already built (see `prepare_enb_run`)
-EXECUTIONS = {"music": "92x24", "ports": "92x24", "birthday": "92x24", "pi": "92x24", "texts": "92x26", "compression": "92x32", "rows": "92x24"}
+EXECUTIONS = {"music": "92x16", "ports": "92x16", "birthday": "92x16", "pi": "92x16", "texts": "92x18", "compression": "92x22", "rows": "92x16"}
 #: Options of `enb run` that an example needs (they go before the stage): the port scan looks for the servers of this computer
 ENGINE_OPTIONS = {"ports": ' --engine-opts "--network=host"'}
 #: Code that the page does not show, before an example (the dummy servers that the port scan finds)
@@ -525,7 +546,7 @@ def record_gif(name, code, show, folder, hidden, environment, command_options=""
                         environment, title)
 
 
-def record_steps(name, folder, steps, environment, title="enb run"):
+def record_steps(name, folder, steps, environment, title="enb run", keep_stages=False):
     """Type the `steps` in a shell in `folder` (see enb_gif.py) and render the GIF OUT_DIR/<name>.gif. Return its file name."""
     cast = os.path.join(folder, f"{name}.cast")
     gif = os.path.join(OUT_DIR, f"{name}.gif")
@@ -536,7 +557,7 @@ def record_steps(name, folder, steps, environment, title="enb run"):
     # real time (no speed-up, pauses not shortened): the time counters of the screen are true
     subprocess.run([sys.executable, ENB_GIF, "render", cast, "--out", gif, "--title", title, "--speed", "1",
                     "--max-gap", "3600", "--fps", "6", "--font-size", "16", "--max-kb", "2000", "--hold", "3.5"], check=True, stdout=subprocess.DEVNULL)
-    for script in glob.glob(os.path.join(folder, "s[0-9]*_*.py")):  # the stage list of the next capture has only its own script
+    for script in [] if keep_stages else glob.glob(os.path.join(folder, "s[0-9]*_*.py")):  # the stage list of the next capture has only its own script
         os.rename(script, os.path.join(folder, "done_" + os.path.basename(script)))
     return f"{name}.gif"
 
@@ -547,7 +568,7 @@ def record_limits(workdir, environment):
     os.makedirs(folder)
     with open(os.path.join(folder, "s0_limits.py"), "w", encoding="utf-8") as file:
         file.write("import enb\n\n" + OTHER_SLIDES["limits"]["code"])
-    EXECUTIONS["limits"] = "92x24"
+    EXECUTIONS["limits"] = "92x16"
     # a first, quick run (its results are kept apart) builds the container image: the capture does not show it
     return record_steps("limits", folder, ["type:enb run -q --persistence_dir warm_persistence", PROMPT, "type:clear", "mark:",
                                            "type:enb run -vv --cpu_limit 4 --memory_limit 50%", PROMPT, "sleep:1"], environment)
@@ -566,6 +587,8 @@ def spreadsheet_screenshot(folder, store):
         head = [line.rstrip("\n") for _, line in zip(range(5), file)]
     EXTRAS["csv"] = [("CSV output (trimmed)", highlight("\n".join((line[:104] + " ...") if len(line) > 104 else line
                                                                    for line in head), "text"))]
+    if not selected("csv"):
+        return "csv.png"  # the screenshot is kept as it is
     raw = os.path.join(folder, "calc.png")
     script = os.path.join(folder, "calc.sh")
     with open(script, "w") as file:
@@ -581,6 +604,10 @@ kill %1 2>/dev/null
     subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1400x520x24", "bash", script], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     image = Image.open(raw).convert("RGB")
+    import numpy as np  # the virtual screen is larger than the window: crop to the window (no black margins)
+    lit = np.array(image).sum(axis=2) > 0
+    columns, rows = np.where(lit.mean(axis=0) > 0.3)[0], np.where(lit.mean(axis=1) > 0.3)[0]
+    image = image.crop((int(columns.min()), int(rows.min()), int(columns.max()) + 1, int(rows.max()) + 1))
     image.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(
         os.path.join(OUT_DIR, "csv.png"), optimize=True)
     return "csv.png"
@@ -639,7 +666,7 @@ def run_example(name, pattern, code, show, folder, namespace, hidden=""):
 
 
 def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, execution=None,
-               label="Python code", side_label="Output", stack=False, sections=(), big_plot=False):
+               label="Python code", side_label="Output", stack=False, sections=(), big_plot=False, extra_class=""):
     """One slide. With code: the goal is the title, then the sections "Python code", "Progress" (the final state of the
     "Execution" (a capture of the run in a terminal) and "Output" (the printed result, or the figure at the side). Without code, the
     title goes above."""
@@ -660,7 +687,7 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
             side_html = f'<div class="enb-section">{side_label}</div>' + side_html
     else:
         code_block, outside = "", heading.replace("enb-slide-title", "enb-slide-title enb-slide-title-free")
-    return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}{" enb-slide-stack" if stack else ""}{" enb-slide-bigplot" if big_plot else ""}">
+    return f'''<figure class="enb-slide{" enb-slide-wide" if wide else ""}{" enb-slide-stack" if stack else ""}{" enb-slide-bigplot" if big_plot else ""}{" " + extra_class if extra_class else ""}">
   {outside}
   {code_block}
   <div class="enb-slide-plot">{side_html}</div>
@@ -669,10 +696,10 @@ def slide_html(title, code_html, side_html, output=None, wide=False, goal=None, 
 
 PANEL_TITLES = {
     "flexible": "Flexible: any computer-based experiment",
-    "reproducible": "Reproducible: containers, multiplatform results, standard formats and libraries",
-    "plotting": "Easy plotting: ready for publications",
+    "reproducible": "Reproducible: containers, multiplatform, standard formats",
+    "reports": "Easy result reporting: plots and tables declared once, embedded in documents by key",
     "fast": "Fast & self-calibrating: parallel by default, on one computer or a cluster",
-    "multisession": "Multisession: live progress, compute only what is new",
+    "multisession": "Multisession: results are appended across multiple runs, only what is new is computed",
 }
 
 
@@ -732,15 +759,21 @@ def main():
         namespace = {"__name__": "__main__"}
         for index, (name, title, code_unused, pattern, show, code) in enumerate(
                 [(r[0], r[1], None, r[2], r[3], r[4].replace("#--plot--\n", "")) for r in RUNS]):
-            gif = record_gif(name, RUNS[index][4], show, workdir, PRELUDE + HIDDEN.get(name, ""), environment,
-                             ENGINE_OPTIONS.get(name, "")) if name in EXECUTIONS else None
+            if name not in EXECUTIONS:
+                gif = None
+            elif selected(name):
+                gif = record_gif(name, RUNS[index][4], show, workdir, PRELUDE + HIDDEN.get(name, ""), environment,
+                                 ENGINE_OPTIONS.get(name, ""))
+            else:
+                gif = f"{name}.gif"  # kept as it is
             figure_path, output, progress = run_example(name, pattern, code, show, workdir, namespace,
                                               (PRELUDE if index == 0 else "") + HIDDEN.get(name, ""))
             if figure_path:
-                figure = Image.open(figure_path).convert("RGBA")  # transparent background, as enb saves it
-                figure = figure.resize((WIDTH, int(figure.height * WIDTH / figure.width)), Image.LANCZOS)
-                figure = figure.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
-                figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
+                if selected(name):
+                    figure = Image.open(figure_path).convert("RGBA")  # transparent background, as enb saves it
+                    figure = figure.resize((WIDTH, int(figure.height * WIDTH / figure.width)), Image.LANCZOS)
+                    figure = figure.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+                    figure.save(os.path.join(OUT_DIR, f"{name}.png"), optimize=True)
                 side = f'<img src="_static/frontpage/gallery/{name}.png" alt="{html.escape(title)}">'
             else:
                 side = '<div class="enb-output-note">Result:</div>' if False else ""
@@ -759,7 +792,9 @@ def main():
         import enb.tables._storage  # pylint: disable=import-outside-toplevel
         enb.tables._storage._release_all_writers()  # the tables of this process hold their locks until it ends; `enb csv` needs it
         csv_png = spreadsheet_screenshot(workdir, store)
-        record_limits(workdir, environment)
+        if selected("limits"):
+            record_limits(workdir, environment)
+        report_slides = frontpage_reports.build(workdir, environment, sys.modules[__name__])
     html_slides = {}
     for name, (title, code, output, side, gif) in by_name.items():
         if side:
@@ -781,6 +816,7 @@ def main():
         f'<img src="_static/frontpage/gallery/{csv_png}" alt="The CSV of the experiment opened in LibreOffice Calc">',
         goal=GOALS["csv"], label="Command", side_label="Opened in a spreadsheet", stack=True,
         sections=EXTRAS.get("csv", ()))
+    html_slides.update(report_slides)
     for name, slide in OTHER_SLIDES.items():
         html_slides[name] = slide_html(slide["title"], highlight(slide["code"], slide["lexer"]) if slide["code"] else "",
                                        slide["side"], wide=not slide["code"], goal=GOALS.get(name),

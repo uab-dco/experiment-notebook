@@ -1,8 +1,9 @@
 Authorship
 ==========
 
-`enb` is developed at the `Universitat Autònoma de Barcelona <https://www.uab.cat>`_ (UAB), in the
-`Departament d'Enginyeria de la Informació i de les Comunicacions <https://deic.uab.cat>`_ (DEIC).
+`enb` is maintained by the `Data Compression Observatory <https://dco.uab.cat/>`_ (DCO) of the
+`Departament d'Enginyeria de la Informació i de les Comunicacions <https://deic.uab.cat>`_ (DEIC), at the
+`Universitat Autònoma de Barcelona <https://www.uab.cat>`_ (UAB).
 
 .. raw:: html
 

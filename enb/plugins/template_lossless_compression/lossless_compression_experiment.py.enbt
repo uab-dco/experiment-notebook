@@ -4,120 +4,45 @@
 See https://uab-dco.github.io/experiment-notebook/lossless_compression_example.html
 for additional information.
 """
-
-import os
 import sys
 
 import enb
-from enb.config import options
+import plugins  # imports all the plugins installed under ./plugins, e.g., with: enb install zip plugins/zip
 
-# All plugins with codecs installed under plugins/ are automatically imported
-import plugins
+# 1. Dataset: the input files
+# All the *.raw files under ./datasets, in any subfolder. Their names carry the geometry, e.g., u8be-2x128x128.
+data = enb.Dataset("datasets")
 
+# 2. Tasks: what is applied to each file
+# One instance of every lossless codec installed under ./plugins, with its default parameters. For other parameters,
+# write the list yourself, e.g.: codecs = [plugins.zip.LZMA(compression_level=l) for l in (1, 5, 9)]
+codecs = [codec_class() for codec_class in enb.tools.get_all_subclasses(enb.compression.LosslessCodec)
+          if enb.tools.class_to_fqn(codec_class).startswith("plugins.")
+          and "abstract" not in codec_class.__name__.lower()]
+if not codecs:
+    enb.logger.error("No codec has been installed under ./plugins. Try `enb install --list codec` for the available "
+                     "ones, and install them, e.g., with `enb install zip plugins/zip`.")
+    sys.exit(1)
+
+
+# 3. Experiment: every task on every file, plus (optionally) columns of our own
 class LosslessExperiment(enb.compression.LosslessCompressionExperiment):
-    """Custom data columns can be defined in this class. If no columns are
-    defined, enb.compression.LosslessCompressionExperiment can be used
-    directly when instantiating the experiment.
-    """
-    pass
+    """Every column of the experiment is a method. This one is ours: how much of the file the codec removes."""
+
+    def column_space_saving_percent(self, sample, row):
+        return 100 * (1 - 1 / row["compression_ratio_dr"])
 
 
-if __name__ == '__main__':
-    # Many flags are defined in enb.config.options based on the CLI arguments
-    # with which this script is invoked. Run with -h for a full description.
-    options.verbose = max(1, options.verbose)
+experiment = LosslessExperiment(codecs=codecs, dataset=data)
 
-    # Temporary compressed and reconstructed files are saved under
-    # options.base_tmp_dir. By default, a memory disk is used if possible.
-    # This can be set to a physical partition if temporary files are expected
-    # to be larger than the memory (swap may be used). options.base_tmp_dir =
-    # os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp")
-
-    # By default, Experiments and other Table subclasses read input samples
-    # from options.base_dataset_dir, which defaults to ./datasets. This can
-    # be uncommented to use other datasets. Make sure to set the Experiment
-    # or Table instances' dataset_files_extension member to filter the
-    # desired files. options.base_dataset_dir = "./datasets"
-
-    # Compression experiments use Codecs as ExperimentTask subclasses. A list
-    # of codec instances (each with their desired parameters) needs to be
-    # created. You can install new codecs (run `enb install --list` to see a
-    # list of all available plugins) into ./plugins and instantiate them at
-    # will.
-    codecs = []
-
-    # All plugins installed in ./plugins can be instantiated automatically
-    # with the following snippet.
-    for cls in [c for c in
-                enb.tools.get_all_subclasses(enb.compression.LosslessCodec)
-                if enb.tools.class_to_fqn(c).startswith("plugins.")
-                and not "abstract" in c.__name__.lower()]:
-        try:
-            codecs.append(cls())
-        except Exception as ex:
-            print(f"Error initializing codec {cls.__name__}. "
-                  f"It will not be included in the experiment.\n{repr(ex)}")
-
-    if not codecs:
-        enb.logger.error(
-            "No codec has been defined, nor installed under ./plugins. "
-            "Try `enb install --list codec` for a list of "
-            "available plugins. You can change 'codec' for any "
-            "other search string.")
-        sys.exit(1)
-
-    # Create experiment.
-    exp = LosslessExperiment(codecs=codecs)
-
-    # Generate pandas dataframe with results. Persistence is
-    # automatically added
-    df = exp.get_df()
-
-    # Selection of potentially relevant columns. You can use any of the
-    # columns available in the experiment class (including any column you
-    # defined, e.g., in the LosslessExperiment class above).
-    scalar_columns = ["compression_ratio_dr", "bpppc",
-                      "compression_time_seconds",
-                      "decompression_time_seconds",
-                      "compression_efficiency_1byte_entropy",
-                      "compression_efficiency_2byte_entropy"]
-    column_pairs = [("bpppc", "compression_time_seconds"),
-                    ("compression_time_seconds",
-                     "compression_efficiency_1byte_entropy"),
-                    ("compression_time_seconds",
-                     "compression_efficiency_2byte_entropy")]
-
-    # Scalar column analysis
-    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
-    scalar_analyzer.get_df(
-        # Mandatory params
-        full_df=df,  # the dataframe produced by exp
-        target_columns=scalar_columns,
-        # the list of Table column names
-        # Provide plotting hints based on the defined columns
-        column_to_properties=exp.joined_column_to_properties,
-        # Optional params
-        group_by="task_label",  # one can group by any column name
-        selected_render_modes={"histogram"},
-    )
-
-    # Two column joint analysis
-    twoscalar_analyzer = enb.analysis.TwoNumericAnalyzer()
-    twoscalar_analyzer.get_df(
-        full_df=df,
-        target_columns=column_pairs,
-        column_to_properties=exp.joined_column_to_properties,
-        group_by="task_label",
-        selected_render_modes={"scatter"},
-    )
-
-    # Joint analysis of the compressed data rate splitting by codec name and corpus
-    joint_analyzer = enb.analysis.ScalarNumericJointAnalyzer()
-    joint_analyzer.get_df(
-        full_df=df,
-        target_columns=[("task_label", "corpus", "bpppc")],
-        column_to_properties=exp.joined_column_to_properties)
-
-    print("Experiment complete!\n"
-          f"You can check the results at {options.plot_dir} and {options.analysis_dir}.\n"
-          f"Raw data is stored for persistence in {options.persistence_dir}.")
+# 4. Plots: declared, and drawn when the stage ends
+# Any column of the experiment can be plotted, including our own. Each plot is written, with the table behind it,
+# under output/<name of this script>/.
+analysis = enb.Analysis(experiment)
+analysis.plot(enb.analysis.MeanBars("bpppc", group_by="task_label"))
+analysis.plot(enb.analysis.Boxplot("space_saving_percent", group_by="task_label"))
+analysis.plot(enb.analysis.Scatter("bpppc", "compression_time_seconds", group_by="task_label",
+                                   show_individual_samples=False))
+analysis.plot(enb.analysis.Scatter("compression_time_seconds", "compression_efficiency_1byte_entropy",
+                                   group_by="task_label", show_individual_samples=False))
+analysis.plot(enb.analysis.JointTable("task_label", "corpus", "bpppc"))

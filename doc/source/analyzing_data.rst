@@ -5,68 +5,120 @@
 Result analysis and plotting with |enb|
 =======================================
 
-The :mod:`enb.analysis` module provides several classes to help you analyze and
-visualize your results. These classes accept |DataFrame| instances, which can
-be produced by your `enb`-based scripts or imported via :meth:`pandas.read_csv`.
-
-These classes produce:
+The plots of |enb| are declared on an :class:`enb.Analysis` of a table (or of any |DataFrame|, which can be produced by
+your `enb`-based scripts or imported via :meth:`pandas.read_csv`), and drawn in parallel when the script ends.
+The plot kinds are the classes :class:`enb.analysis.Histogram`, :class:`enb.analysis.MeanBars`,
+:class:`enb.analysis.Boxplot`, :class:`enb.analysis.CDF`, :class:`enb.analysis.Scatter`, :class:`enb.analysis.Line`,
+:class:`enb.analysis.Colormap`, :class:`enb.analysis.Surface`, :class:`enb.analysis.Contour`,
+:class:`enb.analysis.JointTable`, :class:`enb.analysis.Image` and :class:`enb.analysis.Grid`. They produce:
 
 * Plots in PDF and PNG format
-* Summary tables in CSV and `.tex` format
+* Summary tables in CSV and `.tex` format, with the same name as the plot, next to it
 
 The analysis and plotting tools are presented in the following sections, each describing
-a general use case.
+a general use case. The code of those sections is not an independent snippet: it is the real script that produced the
+figures of this page, which is shown first.
 
 .. note::
-    If you have |enb| already installed, you can download all the test data and example code into the `ag` folder as with
+    If you have |enb| already installed, you can download all the test data and the script into the `ag` folder as with
 
     .. code-block:: bash
 
         enb install analysis-gallery ag
 
+The whole gallery script
+------------------------
+
+This is one file with the four parts that all `enb` experiments have. It is *declared*: you say what the data and the
+plots are, and `enb` draws them (in parallel) when the script ends. There is no loop, no `main` and no call to
+`get_df()` of an analyzer.
+
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: import ast
+
+Run it with ``python generate_gallery.py`` (or with ``enb run``, see :doc:`running_stages`). The figures and the tables
+behind them are written in ``output/generate_gallery/``. The four parts are explained next, and the plots in the
+sections that follow.
+
+1. Dataset: the CSV files
+-------------------------
+
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: # 1. Dataset
+   :end-before: # 2. Tasks
+
+Here the data are read from CSV files. When the data are produced by a |Table| or an |Experiment|, the analysis is
+declared on it instead, ``enb.Analysis(experiment)``, as in :doc:`experiments`. This script uses the Iris dataset
+(`iris_df`), which has the `sepal_length`, `sepal_width`, `petal_length`, `petal_width` and `class` columns, and some
+other small ones for the other kinds of plots.
+
+2. Tasks: none, the data are measured elsewhere
+-----------------------------------------------
+
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: # 2. Tasks
+   :end-before: # 3. Experiment
+
+There is nothing to apply to the files, because each row of the CSV files is already one sample.
+
+3. Experiment: the columns that the plots need
+----------------------------------------------
+
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: # 3. Experiment
+   :end-before: # 4. Plots
+
+These two columns hold values that a CSV file cannot store as they are: the dictionary of each row, and the block size
+(of the parameters of the task). A table of |enb| returns a dictionary as it is, so with your own tables these lines
+are not needed. A column that your analysis needs and the data do not have is defined in the same way: with pandas,
+or with a `column_` method if the data come from an |enb| table.
+
+4. Plots: declared, and drawn when the script ends
+--------------------------------------------------
+
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: # 4. Plots
+   :end-before: ## One numeric column
+
+The plots are grouped by kind in the script, with a comment (``##``) that names each group. Each of the next sections
+shows its group. An :class:`enb.Analysis` has one table; the plots declared on it are all drawn together, in one
+parallel batch, which is much faster than drawing them one by one. Rendering options (figure size, axis limits,
+styles, legend, ...) are keywords of the plot.
 
 One numeric column
 ------------------
 
 In this scenario, we want to analyze a column of scalar values, typically integers and/or floats.
-Here we will be using the Iris dataset, which we can load with:
+Here we will be using the Iris dataset (see above).
+We can analyze the general petal and sepal dimensions with :class:`enb.analysis.Histogram`, which
+plots each of the given columns:
 
-.. code-block:: python
-
-    import pandas as pd
-
-    iris_df = pd.read_csv("./input_csv/iris_dataset.csv")
-
-This particular dataframe has the `sepal_length`, `sepal_width`, `petal_length`, `petal_width` and `class` columns defined.
-We can analyze the general petal and sepal dimensions using the **`get_df`** method of |ScalarNumericAnalyzer|
-
-.. code-block:: python
-
-    import enb
-
-    analyzer = enb.analysis.ScalarNumericAnalyzer()
-    analysis_df = analyzer.get_df(
-        full_df=iris_df, target_columns=["sepal_length", "sepal_width",
-                                         "petal_length", "petal_width"])
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## One numeric column
+   :end-before: ## One numeric column, grouped
 
 .. note::
-    The target columns are selected with the **target_columns** parameter, which must be a list of
-    column names present in the dataframe being analyzed.
+    The columns are selected by name, and must be present in the dataframe being analyzed.
 
-The following render modes are available for the ScalarNumericAnalyzer (they are all rendered by default):
-
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
-    :shell:
+The plots of a column of numbers are :class:`enb.analysis.Histogram` (the distribution, the average and the standard
+deviation), :class:`enb.analysis.MeanBars` (the mean) and :class:`enb.analysis.Boxplot`, and also
+:class:`enb.analysis.CDF`.
 
 Plots
 _____
-The `histogram` mode  renders a basic plot with information about the distribution, the average, and the standard deviation of the samples,
-as shown in the next figure. The returned `analysis_df` dataframe contains the exact values for the mean, standard deviations,
-etc., for each target column.
+A histogram shows the distribution, the average, and the standard deviation of the samples,
+as shown in the next figure. The summary table written with each plot contains the exact values for the mean,
+standard deviation, etc., for each column.
 
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer_sepal_width_groupby-None_histogram.png
+.. figure:: _static/analysis_gallery/histogram_sepal_width.png
 
-The `hbar` and `boxplot` modes are most useful when
+The `MeanBars` and `Boxplot` plots are most useful when
 grouping -- examples are provided below in the first section about grouping below.
 
 
@@ -75,11 +127,10 @@ grouping -- examples are provided below in the first section about grouping belo
 Summary tables
 ______________
 
-When the `get_df` method of |ScalarNumericAnalyzer| is invoked,
-it automatically produces summary tables at `enb.config.options.analysis_dir`.
+Every plot automatically produces summary tables in ``output/<script>/``, next to the figure, with the same name.
 More specifically,
 
-* A `CSV file <_static/analysis_gallery/ScalarNumericAnalyzer-columns_sepal_length__sepal_width__petal_length__petal_width-hbar__histogram__boxplot-groupby__class.csv>`_
+* A `CSV file <_static/analysis_gallery/histogram_sepal_length.csv>`_
   with data statistics for each target column (and each group, if grouping is used):
 
     - arithmetic mean
@@ -89,15 +140,18 @@ More specifically,
     - number of samples
 
 
-* A `.tex file <_static/analysis_gallery/ScalarNumericAnalyzer-columns_sepal_length__sepal_width__petal_length__petal_width-hbar__histogram__boxplot-groupby__class.tex>`_ with a table containing the mean values of the target columns.
+* A `.tex file <_static/analysis_gallery/histogram_sepal_length.tex>`_ with a table containing the mean values of the target columns.
 
-Note that grouping (described in :ref:`sec_grouping`) is employed in these examples to make it a bit clearer.
+Note that grouping (described in :ref:`sec_grouping`) is employed in the next examples to make it a bit clearer.
 
 Plotting many figures at once
 -----------------------------
 
-Every analyzer can also plan its requests and render all of them in a single batch, which is much faster
-than calling `get_df` once per figure because the figures are drawn in parallel by the worker processes:
+All the plots of an :class:`enb.Analysis`, like those of the script above, are drawn in a single batch, which is much
+faster than drawing one figure at a time because the figures are drawn in parallel by the worker processes. Nothing is
+computed or drawn when a plot is declared. The analyzers of :mod:`enb.analysis` that draw the plots can also be used
+directly, and then each analyzer plans its requests and renders all of them in a single batch. This is what the
+declarative interface does for you; the lower level interface is:
 
 .. code-block:: python
 
@@ -138,69 +192,39 @@ than calling `get_df` once per figure because the figures are drawn in parallel 
 Two numeric columns
 -------------------
 
-In this scenario, we want to compare two numeric columns, e.g., `sepal_width` and `petal_width`.
-To do so, we need to use the |TwoNumericAnalyzer| class instead of the |ScalarNumericAnalyzer|
-we employed in the previous examples.
+In this scenario, we want to compare two numeric columns, e.g., `sepal_width` and `petal_length`.
+To do so, we use :class:`enb.analysis.Scatter` (or :class:`enb.analysis.Line`), which takes the two column names: first
+the one of the x axis, then the one of the y axis. All the plots share a similar interface: the columns, and keywords
+for how to group and draw them.
 
-These two, and all subclasses of |Analyzer| share a similar interface rotating around the `get_df`
-method that analyzes and plots
-
-.. code-block:: python
-
-    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
-    analysis_df = two_numeric_analyzer.get_df(
-        full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
-        output_plot_dir=os.path.join(options.plot_dir, "scalar_numeric"),
-    )
-
-.. note::
-
-    When using |TwoNumericAnalyzer|, the **target_columns** parameter must be a list of tuples, each
-    containing two column names, e.g.: `("columnA", "columnB")`.
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Two numeric columns
+   :end-before: ## Two numeric columns, grouped
 
 Plots
 _____
 
-In addition to the `analysis_df` dataframe with numeric results, this will produce a scatter plot like the following,
-which also shows +/- 1 horizontal and vertical standard deviations.
+This produces a scatter plot like the following (the first one in the code), which also shows +/- 1 horizontal and
+vertical standard deviations, with ``show_x_std=True`` and ``show_y_std=True``.
 
-.. figure:: _static/analysis_gallery/TwoNumericAnalyzer_sepal_width__petal_length_groupby-None_scatter.png
+.. figure:: _static/analysis_gallery/scatter_petal_length_vs_sepal_width.png
 
-The previous figure shows an example of the `scatter` plot mode.
-The following render modes are available for the TwoNumericAnalyzer (they are all rendered by default):
+The previous figure shows an example of a scatter plot of two columns.
+Note that it is possible to display the linear regression of the data (``fit=True``, and ``show_r=True`` writes its
+correlation coefficient in the legend). The second plot of the code above does so for each group, and produces a figure
+like the following:
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.TwoNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
-    :shell:
+.. figure:: _static/analysis_gallery/scatter_with_regression.png
 
-Note that, for the `scatter` plot mode, it is possible to display linear regression of the data.
-For instance, the following code
-
-.. code-block:: python
-
-    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
-    two_numeric_analyzer.show_x_std = False
-    two_numeric_analyzer.show_y_std = False
-    two_numeric_analyzer.show_linear_regression = True
-    analysis_df = two_numeric_analyzer.get_df(
-        full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
-        output_plot_dir=os.path.join(options.plot_dir, "styles", style, "two_numeric", "withregression"),
-        group_by="class",
-        style_list=[style])
-
-will produce a figure like the following:
-
-.. figure:: _static/analysis_gallery/TwoNumericAnalyzer-columns_sepal_width__petal_length-scatter-groupby__class_withregression.png
-
-Additional examples are provided below in :ref:`sec_grouping`, where some of these modes are most useful.
+Additional examples are provided below in :ref:`sec_grouping`, where some of these plots are most useful.
 
 Summary tables
 ______________
 
-When the `get_df` method of |TwoNumericAnalyzer| is invoked,
-it automatically produces summary tables at `enb.config.options.analysis_dir`.
-More specifically,
+Every plot of two columns automatically produces summary tables in ``output/<script>/``. More specifically,
 
-* A `CSV file <_static/analysis_gallery/TwoNumericAnalyzer-columns_sepal_width__vs__petal_length-scatter.csv>`_
+* A `CSV file <_static/analysis_gallery/scatter_petal_length_vs_sepal_width.csv>`_
   with
 
     - All statistics described above in the :ref:`sec_one_numeric_summary` section for each target column.
@@ -209,99 +233,57 @@ More specifically,
         * Spearman's correlation coefficient and its p-value
         * The linear regression slope and intercept values
 
-* A `.tex file <_static/analysis_gallery/TwoNumericAnalyzer-columns_sepal_width__vs__petal_length-scatter.tex>`_ with a table containing the mean values of the target columns.
+* A `.tex file <_static/analysis_gallery/scatter_petal_length_vs_sepal_width.tex>`_ with a table containing the mean values of the target columns.
 
 
 Columns with dictionaries
 -------------------------
 
 The |enb| library allows storing dictionaries with scalar entries. In scripts, ``enb.analysis.Line("column")`` and the
-other plots of :ref:`sec_plot_inputs` take them. For columns with numeric values (integer or float), the
-|DictNumericAnalyzer| class can also be used directly.
+other plots of :ref:`sec_plot_inputs` take them: for columns with numeric values (integer or float), the plot of a
+column of dictionaries shows the average value of each key.
 
 In the following example, the dataset
 contains a column `mode_count` where keys are the set of possible modes and the values are the number of times
-each mode has been employed. We can import the dataset with the following lines
+each mode has been employed. The data come from a CSV file, in which each dictionary is stored as text. The third part
+of the script (above) transforms the text into actual python dictionaries with `ast`, and extracts the block size
+into its own column. The following code computes the average count per mode for each of the selected groups (given in
+the `block_size` column):
 
-.. code-block:: python
-
-    import pandas as pd
-
-    hevc_df = pd.read_csv("./input_csv/hevc_frame_prediction.csv")
-    ## These two lines are automatically applied
-    ## by get_df of the appropriate experiment - they can be safely ignored
-    hevc_df["mode_count"] = hevc_df["mode_count"].apply(
-        ast.literal_eval)
-    hevc_df["block_size"] = hevc_df["param_dict"].apply(
-        lambda d: f"Block size {ast.literal_eval(d)['block_size']:02d}")
-
-.. note::
-
-    The two last lines transform the string representation of a dict stored in the `.csv` file into
-    actual python dictionaries.
-
-    When using a dataframe returned by `get_df` of |enb|, column values contain the actual dictionaries
-    without needing to apply `ast` directly.
-
-.. warning::
-
-    If you obtained the dataframe being analyzed outside |enb|, you need to create a dictionary
-    with |ColumnProperties| entries for each dictionary with something like this
-
-    .. code-block:: python
-
-        column_to_properties = dict(mode_count=enb.tables.ColumnProperties(
-            name="mode_count",
-            label="Mode index to selection count",
-            has_dict_values=True))
-
-    If you obtained it from within |enb|, your |Table| or |Experiment| instances contain respectively
-    the `column_to_properties` and `joined_column_to_properties` properties that can be used
-    instead of the previous code. In this case, make sure that the `has_dict_values` is set to True in
-    the corresponding column definition.
-
-
-Now, we instantiate |DictNumericAnalyzer| and run its `get_df` method. The following code computes the average
-count per mode for each of the selected groups (given in the `block_size` column)
-
-.. code-block:: python
-
-    import enb
-
-    # Create the analyzer and plot results
-    numeric_dict_analyzer = enb.analysis.DictNumericAnalyzer()
-    analysis_df = numeric_dict_analyzer.get_df(
-        full_df=hevc_df,
-        target_columns=["mode_count"],
-        group_by="block_size",
-        column_to_properties=column_to_properties,
-        group_name_order=sorted(hevc_df["block_size"].unique()),
-
-        # Rendering options
-        x_tick_label_angle=90,
-        fig_width=7.5,
-        fig_height=5,
-        secondary_alpha=0,
-        global_y_label_pos=-0.1)
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Columns with dictionaries
+   :end-before: ## Numbers in an x-y space
 
 .. note::
 
     Some additional rendering options are included here to improve presentation.
     Rendering options are discussed in a later section.
 
+    When using a dataframe returned by `get_df` of |enb|, column values contain the actual dictionaries
+    without needing to apply `ast` directly.
+
+.. note::
+
+    The plots read the type of the cells, so a column of dictionaries needs no declaration. The labels of the axes
+    are the column names unless the table of |enb| that produced the dataframe has a |ColumnProperties| for it
+    (see :ref:`column_hints`); `x_label` and `y_label` give them for a dataframe that comes from elsewhere. Only the
+    analyzers that are used directly (not through :class:`enb.Analysis`) need a |ColumnProperties| with
+    ``has_dict_values=True`` for a column of dictionaries obtained outside |enb|.
+
 Plotting
 ________
 
 The resulting figure is shown below
 
-.. figure:: _static/analysis_gallery/DictNumericAnalyzer_mode_count_groupby-block_size_line.png
+.. figure:: _static/analysis_gallery/line_mode_count_by_block_size.png
 
 .. _grouping_by_value:
 
 Summary tables
 ______________
 
-The |DictNumericAnalyzer| class produces `CSV files <_static/analysis_gallery/DictNumericAnalyzer-columns_mode_count-line-groupby__block_size.csv>`_ with several statistics
+The plots of dictionaries produce `CSV files <_static/analysis_gallery/line_mode_count_by_block_size.csv>`_ with several statistics
 (mean, min, max, median, standard deviation) for each key of each target column.
 
 .. _scalar_numeric_2d_analyzer:
@@ -309,11 +291,11 @@ The |DictNumericAnalyzer| class produces `CSV files <_static/analysis_gallery/Di
 Analysis of numeric data in an x-y (2D) space
 ---------------------------------------------
 
-The |ScalarNumeric2DAnalyzer| class allows to plot data arranged arbitrarily in the x-y plane.
+The :class:`enb.analysis.Colormap` plot allows to plot data arranged arbitrarily in the x-y plane.
 It is useful to create heatmap figures.
 
-.. note:: The |ScalarNumeric2DAnalyzer| class **cannot** handle categorical (e.g., string) x or y columns.
-   In that scenario, you can consider the |ScalarNumericJointAnalyzer| class in :ref:`sec_joint_analysis`.
+.. note:: :class:`enb.analysis.Colormap` **cannot** handle categorical (e.g., string) x or y columns.
+   In that scenario, you can consider :class:`enb.analysis.JointTable` in :ref:`sec_joint_analysis`.
 
 
 You will need:
@@ -321,48 +303,31 @@ You will need:
     - two more columns with scalar numerical data
       specifying the `x` and `y` coordinates of each datapoint, e.g., `column_x` and `column_y`.
 
-You can then invoke the `get_df` method like any other |Analyzer| subclass, with the `target_columns` argument
-being a list of 3-element tuples.
+You then declare the plot with the three columns, x, y and the data.
 
-In the following example of the 'colormap' render mode,
+In the following example of the colormap,
 the `value` column contains the data of interest, while `x` and `y` contain the spatial
-information.
+information. The second plot groups the rows by `class` and compares them with the group `a`, as explained in
+:ref:`making_baseline_comparisons`.
 
-.. code-block:: python
-
-    import os
-    import pandas as pd
-    import enb
-
-    # Read data from CSV - could be obtained from a Table instance
-    df_2d = pd.read_csv(os.path.join("input_csv", "2d_data_example.csv"))
-
-    # Perform analysis
-    sn2da = enb.analysis.ScalarNumeric2DAnalyzer()
-    sn2da.bin_count = 10
-    sn2da.get_df(full_df=df_2d,
-                 target_columns=[("x", "y", "value")],
-                 column_to_properties={
-                                "value": enb.tables.ColumnProperties("value", label="Result of $f(x,y)$"),
-                                "x": enb.tables.ColumnProperties("x", label="Offset in the $x$ axis"),
-                                "y": enb.tables.ColumnProperties("y", label="Offset in the $y$ axis")})
-
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Numbers in an x-y space
+   :end-before: ## Joint analysis
 
 Plots
 _____
 
 The resulting figure is shown next:
 
-.. figure:: _static/analysis_gallery/ScalarNumeric2DAnalyzer-columns_x__y__fx-colormap.png
+.. figure:: _static/analysis_gallery/colormap_value_vs_x_y.png
 
-.. note:: You can configure the employed colormap by modifying your |ScalarNumeric2DAnalyzer| instance attributes,
-    e.g., you can set `color_map` to any color map name accepted by matplotlib, e.g.,
+.. note:: You can configure the employed colormap with the `color_map` option, which can be any color map name
+    accepted by matplotlib, e.g.,
 
     .. code-block:: python
 
-        sn2da = enb.analysis.ScalarNumeric2DAnalyzer()
-        sn2da.color_map = "Oranges"
-
+        analysis.plot(enb.analysis.Colormap("x", "y", "value", color_map="Oranges"))
 
     See https://matplotlib.org/stable/gallery/color/colormap_reference.html for more information about available
     colormaps.
@@ -370,67 +335,46 @@ The resulting figure is shown next:
 Summary tables
 ______________
 
-The |ScalarNumeric2DAnalyzer| class produces:
+The :class:`enb.analysis.Colormap` plot produces:
 
-* `CSV files <_static/analysis_gallery/ScalarNumeric2DAnalyzer-columns_x__vs__y__vs__value-colormap-groupby__class.csv>`_
-  with the same statistics as those of |ScalarNumericAnalyzer|
+* `CSV files <_static/analysis_gallery/colormap_value_vs_x_y.csv>`_
+  with the same statistics as those of the plots of one column
   (see :ref:`sec_one_numeric_summary`: min, max, mean, median, standard deviation) for each selected
   `x`, `y` and `value` column.
 
-* `.tex files <_static/analysis_gallery/ScalarNumeric2DAnalyzer-columns_x__vs__y__vs__value-colormap-groupby__class.tex>`_ with the average of each selected `x`, `y` and `value` column.
+* `.tex files <_static/analysis_gallery/colormap_value_vs_x_y.tex>`_ with the average of each selected `x`, `y` and `value` column.
 
 .. _sec_joint_analysis:
 
 Joint numeric analysis (double categorical grouping)
 ----------------------------------------------------
 
-With |ScalarNumericJointAnalyzer|, it is possible to analyze scalar numeric data
+With :class:`enb.analysis.JointTable`, it is possible to analyze scalar numeric data
 jointly splitting it by two different groupings. This results in a table where the
 columns correspond to one of the categories/groupings (e.g., corpus name)
 and the rows to the other category/grouping (e.g., task label).
 Cells correspond to the averages for the data column.
 
 You will need:
-    - A column with scalar numerical data (integers or float entries), e.g., `column_data`
-    - Two more columns with categorical (e.g., string) data
+    - Two columns with categorical (e.g., string) data
       specifying the grouping along the x axis and the y axis, e.g., `column_x` and `column_y`.
+    - A column with scalar numerical data (integers or float entries), e.g., `column_data`
 
-.. note:: The |ScalarNumericJointAnalyzer| supports any type for the x and y columns as long
+.. note:: :class:`enb.analysis.JointTable` supports any type for the x and y columns as long
   as `str` can be applied to them. If you want to use numeric data for both x and y,
-  where `(x,y)` conveys some spatial location notion, consider |ScalarNumeric2DAnalyzer|
+  where `(x,y)` conveys some spatial location notion, consider :class:`enb.analysis.Colormap`
   in :ref:`scalar_numeric_2d_analyzer`.
 
-In the following example of the 'table' render mode,
+In the following example,
 the `Price` column contains the data of interest, while `Color` and `Origin` contain the categorical
-data for joint analysis.
+data for joint analysis. The first table is the basic one, and the second one shows only some categories, in the order
+given, the "All" row is hidden, the "All" column is shown, and the lowest value of each row is highlighted
+(see the output configuration below):
 
-.. code-block:: python
-
-    import os
-    import pandas as pd
-    import enb
-
-    df_joint = pd.read_csv(os.path.join("input_csv", "continent_data_example.csv"))
-
-    snja = enb.analysis.ScalarNumericJointAnalyzer()
-    snja.get_df(full_df=df_joint,
-                target_columns=[("Color", "Origin", "Price")])
-
-The same table is declared in one line with the declarative interface (:class:`enb.analysis.JointTable`; see
-:doc:`walkthrough`), which accepts the same options. Here only some categories are shown, in the order given,
-the "All" row is hidden, the "All" column is shown, and the lowest value of each column is highlighted:
-
-.. code-block:: python
-
-    import pandas as pd
-    import enb
-
-    analysis = enb.Analysis(df=pd.read_csv("input_csv/continent_data_example.csv"))
-    analysis.plot(enb.analysis.JointTable("Color", "Origin", "Price",
-                                          x_header_list=["Green", "Blue"],
-                                          y_header_list=["Europe", "America", "Africa"],
-                                          show_global_row=False, show_global_column=True,
-                                          highlight_best_row="low"))
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Joint analysis
+   :end-before: ## Combining groups
 
 A combination of categories without any data (for instance, ``Africa`` in a table that only shows ``Green`` and
 ``Blue``) is shown as an empty cell.
@@ -440,18 +384,18 @@ _____
 
 The resulting plot, corresponding to the average value of the data column, is shown in the following figure:
 
-.. figure:: _static/analysis_gallery/ScalarNumericJointAnalyzer-columns_Color__Origin__Price-table.png
+.. figure:: _static/analysis_gallery/table_Price_vs_Color_Origin.png
 
-.. note:: You can pass `fig_height`, `fig_width` or both to the `get_df` method of |ScalarNumericJointAnalyzer|
+.. note:: You can pass `fig_height`, `fig_width` or both to the plot
    to control the size of the displayed table.
 
 Summary tables
 ______________
 
-The |ScalarNumericJointAnalyzer| produces custom
-`CSV <_static/analysis_gallery/ScalarNumericJointAnalyzer-columns_Color__vs__Origin__vs__Price-table.csv>`_
+The :class:`enb.analysis.JointTable` plot produces custom
+`CSV <_static/analysis_gallery/table_Price_vs_Color_Origin.csv>`_
 and
-`CSV file <_static/analysis_gallery/ScalarNumericJointAnalyzer-columns_Color__vs__Origin__vs__Price-table.csv>`_
+`LaTeX <_static/analysis_gallery/table_Price_vs_Color_Origin.tex>`_
 files corresponding to the above table.
 
 These files contain tables for several statistics: average, min, max, standard deviation, median and count.
@@ -497,52 +441,29 @@ Output configuration
 ____________________
 
 * You can select the order of column headers and/or row headers by passing `x_header_list`, `y_header_list`, or both
-  to :meth:`enb.analysis.ScalarNumericJointAnalyzer.get_df`. When one is present, it must be a non-empty list
+  to :class:`enb.analysis.JointTable`. When one is present, it must be a non-empty list
   containing strings that match exactly one or more of the existing row or column headers
   (e.g., one or more of `["Blue", "Green", "Red"]` when specifying `x_header_list` in the previous example.
 
 * You can also enable/disable the global "All" row by adding `show_global_row=True`/`show_global_row=False`
-  to the `get_df` call of your |ScalarNumericJointAnalyzer| instance. The "All" row contains the average of
+  to the plot. The "All" row contains the average of
   all samples in all other rows. Similarly, the "All" column contains the average of all samples in all other columns.
   Note that, if different rows/columns are computed using different numbers of elements, the "All" column/row will
   not necesssarily be identical to the average of row/column averages. Also note that, if `x_header_list` and/or
   `y_header_list` is employed, the "All" row/column is computed using only the samples of those selected rows/columns.
 
-* You can pass the `highlight_best_row` and/or the `highlight_best_column` arguments to `get_df`. If you do,
+* You can pass the `highlight_best_row` and/or the `highlight_best_column` arguments to the plot. If you do,
   their value should be `"high"`, `"low"` to highlight the highest and lowest value in each row and/or column,
   respectively.
 
 * As explained later in :ref:`making_baseline_comparisons`, you can select a column or a row as reference,
-  by passing the `reference_group` parameter to
-  :meth:`enb.analysis.ScalarNumericJointAnalyzer.get_df`. You can control whether the reference group is
-  shown or not by modifying the `show_reference_group` of your |ScalarNumericJointAnalyzer| instance.
+  by passing the `baseline` parameter to the plot. You can control whether the reference group is
+  shown or not with the `show_reference_group` option.
 
-The following example uses all these features (except for `reference_group`), which can be independently selected:
-
-    .. code-block:: python
-
-        import os
-        import pandas as pd
-        import enb
-
-        df_joint = pd.read_csv(os.path.join("input_csv", "continent_data_example.csv"))
-
-        snja = enb.analysis.ScalarNumericJointAnalyzer()
-        snja.get_df(full_df=df_joint,
-                    target_columns=[("Color", "Origin", "Price")],
-                    # Show only these x/y categories, in this order
-                    x_header_list=["Green", "Blue"],
-                    y_header_list=["Europe", "America", "Africa"],
-                    # Hide the "All" row
-                    show_global_row=False,
-                    # Show the "All" column
-                    show_global_column=True,
-                    # Highlight the lowest element in each row
-                    highlight_best_row="low")
-
+The second table of the code above uses all these features (except for `baseline`), which can be independently selected,
 and produces the following result,
 
-.. figure:: _static/analysis_gallery/filtered_ScalarNumericJointAnalyzer-columns_Color__Origin__Price-table.png
+.. figure:: _static/analysis_gallery/table_tuned.png
 
 and corresponding Latex code:
 
@@ -565,76 +486,59 @@ and corresponding Latex code:
 Grouping by a column's value
 ----------------------------
 
-Grouping with ScalarNumericAnalysis
-___________________________________
+Grouping with the plots of one column
+_____________________________________
 
 Often, we want to group the dataframe's rows based on the value of a given column, and then analyze others.
 
 We achieve this by passing that the grouping column's name as the **group_by** keyword
-when calling ScalarNumericAnalyzer's `get_df` method.
+of the plot.
 
 Continuing with the Iris experiment above, we can show results grouped by `class` (present in the original `.csv`)
 as follows:
 
-.. code-block:: python
-
-    analyzer = enb.analysis.ScalarNumericAnalyzer()
-    analysis_df = analyzer.get_df(
-        full_df=iris_df,
-        target_columns=["sepal_length", "sepal_width",
-                         "petal_length", "petal_width"],
-        group_by="class")
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## One numeric column, grouped
+   :end-before: ## Two numeric columns
 
 .. note:: If the table was built from an :class:`enb.Dataset` with named cohorts (see :doc:`basic_workflow`), it already
    has a ``cohort`` column to group by: ``analysis.plot(enb.analysis.Boxplot("size_kb", group_by="cohort"))``.
 
-By default, all of the following render modes are used with |ScalarNumericAnalyzer|:
+The `Histogram` produces plots like the following:
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.ScalarNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
-    :shell:
-
-The `histogram` render mode produces plots like the following:
-
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer_petal_width_groupby-class_histogram.png
+.. figure:: _static/analysis_gallery/histogram_petal_width_by_class.png
 
 
-The `hbar` render mode produces horizontal bar plots with length equal to the average, as shown in the
+`MeanBars` produces horizontal bar plots with length equal to the average, as shown in the
 following image:
 
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer-petal_width-hbar-groupby__class.png
+.. figure:: _static/analysis_gallery/meanbars_petal_width_by_class.png
 
-The `boxplot` render mode produces standard box plots where lines span the entire input data range,
+`Boxplot` produces standard box plots where lines span the entire input data range,
 the vertical lines in the box plot indicates quartiles Q1, Q2 and Q3, and the mean value is also displayed,
 as shown next:
 
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer-petal_length-boxplot-groupby__class.png
+.. figure:: _static/analysis_gallery/boxplot_petal_length_by_class.png
 
-Grouping with other Analyzer subclasses
-_______________________________________
+Grouping with the plots of two columns
+______________________________________
 
-Grouping is not restricted to |ScalarNumericAnalyzer|. It can be used with other |Analyzer| classes such as
-|TwoNumericAnalyzer|, as in the following code:
+Grouping is not restricted to the plots of one column. It can be used with the other plots such as
+:class:`enb.analysis.Scatter` and :class:`enb.analysis.Line`, as in the following code:
 
-.. code-block:: python
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Two numeric columns, grouped
+   :end-before: ## Columns with dictionaries
 
-    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
-    analysis_df = two_numeric_analyzer.get_df(
-        full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
-        group_by="class",
-    )
+The resulting plot for the scatter plot is shown next:
 
-By default, all of the following render modes are used with |TwoNumericAnalyzer|:
+.. figure:: _static/analysis_gallery/scatter_petal_length_vs_sepal_width_by_class.png
 
-.. program-output:: python -c 'import enb; print("- " + "\n- ".join(enb.analysis.TwoNumericAnalyzer.valid_render_modes))' | sed 's/\x1b\[[0-9;]*m//g'
-    :shell:
+The resulting plot for the line plot is shown next:
 
-The resulting plot for the `scatter` mode is shown next:
-
-.. figure:: _static/analysis_gallery/TwoNumericAnalyzer_sepal_width__petal_length_groupby-class_scatter.png
-
-The resulting plot for the `line` mode is shown next:
-
-.. figure:: _static/analysis_gallery/TwoNumericAnalyzer-sepal_width__vs__petal_length-line-groupby__class.png
+.. figure:: _static/analysis_gallery/line_petal_length_vs_sepal_width_by_class.png
 
 
 Grouping by task families
@@ -642,7 +546,7 @@ Grouping by task families
 
 When |Experiment| is used to obtain dataframes of results, it is typical to have families
 of tasks that were applied separately but are related. This can be used by defining a list
-of |TaskFamily| instances and passing that argument to the `group_by` parameter of `get_df`.
+of |TaskFamily| instances and passing that argument to the `group_by` keyword of the plot.
 
 For instance, for an input we might want to run algorithms A and B. Algorithm A is to be run with
 two parameter configurations: A1 and A2, while algorithm B is to be run with configurations B1, B2, B3 and B4.
@@ -762,32 +666,23 @@ of the |TwoNumericAnalyzer| instance. These figures and those of :ref:`sec_refer
 Combining groups
 ----------------
 
-The `combine_groups` argument can be passed to get_df or set in the |ScalarNumericAnalyzer| instance.
+The `combine_groups` option can be given to the plot.
 If selected, all groups are shown in the same subplot. In this case, the average and standard deviation
 values are automatically removed for clarity. An example of this output can be found next:
 
-.. code-block:: python
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Combining groups
+   :end-before: ## Baseline: one numeric column
 
-    enb.analysis.ScalarNumericAnalyzer().get_df(
-        full_df=iris_df,
-        target_columns=["sepal_length", "sepal_width",
-                        "petal_length", "petal_width"],
-        group_by="class",
-        output_plot_dir=os.path.join(
-            options.plot_dir, "scalar_combined_groups"),
-        legend_column_count=3,
-        combine_groups=True,
-    )
-
-
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer-petal_length-histogram-groupby__class__combine_groups.png
+.. figure:: _static/analysis_gallery/histogram_combined.png
 
 |
 
-Groups are automatically combined for |TwoNumericAnalyzer|, but are optional for |DictNumericAnalyzer|.
-An example is provided next:
+Groups are automatically combined for plots of two columns, but are optional for plots of dictionaries.
+An example is provided next (the second plot in the code above):
 
-.. figure:: _static/analysis_gallery/DictNumericAnalyzer-mode_count-line-groupby__block_size__combine_groups.png
+.. figure:: _static/analysis_gallery/line_mode_count_combined.png
 
 .. _making_baseline_comparisons:
 
@@ -797,93 +692,55 @@ Making baseline comparisons
 When grouping is used, it is possible to select one of the groups as baseline and then perform
 analysis and plotting on the differences against that baseline.
 
-For the |Analyzer| subclasses and render modes that support it, it suffices to pass
-`reference_group="group name"` when calling `get_df`. Here, `"group name"` is one
+For the plots that support it, it suffices to pass
+`baseline="group name"` to the plot. Here, `"group name"` is one
 of the group labels derived from the `group_by` selection.
 
-Example with |ScalarNumericAnalyzer|
-____________________________________
+Example with one numeric column
+_______________________________
 
-The following snippet shows how to use the |ScalarNumericAnalyzer| to show differences against a group.
+The following snippet shows how to show differences against a group, with histograms.
 
-.. code-block:: python
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Baseline: one numeric column
+   :end-before: ## Baseline: two numeric columns
 
-    iris_df = pd.read_csv("./input_csv/iris_dataset.csv")
-    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
-    analysis_df = scalar_analyzer.get_df(
-        full_df=iris_df, target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
-        group_by="class",
-        reference_group="Iris-versicolor",
-        output_plot_dir=os.path.join(options.plot_dir, "scalar_numeric_reference"))
+The resulting plot (of the first histogram, here for the sepal width) is shown in the next figure.
 
-The resulting plot is shown in the next figure.
+.. figure:: _static/analysis_gallery/histogram_baseline_sepal_width.png
 
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer-sepal_width-histogram-groupby__class-referencegroup__Iris-versicolor.png
+You can choose whether the group used as baseline is shown or not, with the `show_reference_group` option
+(``show_reference_group=False``, as in the second plot).
 
-You can choose whether the group used as baseline is employed or not, by setting your
-analyzer instance's `show_reference_group` attribute, i.e.,
+Note that you can combine `baseline` and `combine_groups` if you want. The plot where
+both options are used (the second one in the code above) is shown next:
 
-.. code-block:: python
+.. figure:: _static/analysis_gallery/histogram_combined_baseline.png
 
-    scalar_analyzer.show_reference_group = False
+Example with two numeric columns
+________________________________
 
-before calling `get_df`.
+The plots of two columns have a similar syntax. Both :class:`enb.analysis.Scatter` and :class:`enb.analysis.Line`
+accept a baseline.
 
-Note that you can combine `reference_group` and `combine_groups` if you want. An example
-where both options are used is shown next:
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Baseline: two numeric columns
+   :end-before: ## Styles
 
-.. code-block:: python
-
-    scalar_analyzer.show_reference_group = False
-    scalar_analyzer.get_df(
-        full_df=iris_df,
-        target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
-        group_by="class",
-        output_plot_dir=os.path.join(options.plot_dir, "scalar_combined_reference"),
-        combine_groups=True,
-        legend_column_count=3,
-        reference_group="Iris-versicolor",
-    )
-
-.. figure:: _static/analysis_gallery/ScalarNumericAnalyzer-petal_length-histogram-groupby__class-referencegroup__Iris-versicolor__combine_groups.png
-
-Example with |TwoNumericAnalyzer|
-_________________________________
-
-The |TwoNumericAnalyzer| class has a sintax similar to |ScalarNumericAnalyzer|.
-Both the `line` and `scatter` render modes are available, but only one can be used per call to `get_df`.
-
-.. code-block:: python
-
-    two_numeric_analyzer = enb.analysis.TwoNumericAnalyzer()
-    # scatter baseline reference
-    analysis_df = two_numeric_analyzer.get_df(
-        full_df=iris_df, target_columns=[("sepal_width", "petal_length")],
-        output_plot_dir=os.path.join(options.plot_dir, "two_numeric_reference"),
-        group_by="class", reference_group="Iris-versicolor",
-        selected_render_modes=["scatter"]
-    )
-    # line baseline reference
-    function_df = pd.read_csv("./input_csv/function.csv")
-    analysis_df = two_numeric_analyzer.get_df(
-        full_df=function_df, target_columns=[("sepal_width", "petal_length")],
-        output_plot_dir=os.path.join(options.plot_dir, "two_numeric_reference"),
-        group_by="class", reference_group="Iris-versicolor",
-        selected_render_modes=["scatter"]
-    )
-
-When `scatter` is selected, the average value for the reference group is calculated for each x and y column.
+When a scatter plot is used, the average value for the reference group is calculated for each x and y column.
 Then that value is subtracted from all samples. The point cloud of the reference group is then centered
 at `(0,0)` and all other groups are compared both in the x and y column to the reference.
 
-.. figure:: _static/analysis_gallery/TwoNumericAnalyzer-sepal_width__vs__petal_length-scatter-groupby__class-referencegroup__Iris-versicolor.png
+.. figure:: _static/analysis_gallery/scatter_baseline.png
 
-When `line` is selected, groups are expected to be x-aligned. That is, they share the same values
+When a line plot is used, groups are expected to be x-aligned. That is, they share the same values
 of the x column. The average value of the y column for each x value is subtracted from all samples at that x value.
 For instance, if the x column contains values of a variable x, and the y column contains f(x), g(x), h(x),
 then one can use f as the reference group, which results in plotting f(x)-f(x), g(x)-f(x) and h(x)-f(x).
 
-.. figure:: _static/analysis_gallery/TwoNumericAnalyzer-functions-line-withreference.png
+.. figure:: _static/analysis_gallery/line_baseline.png
 
 .. _sec_grids:
 
@@ -1159,7 +1016,7 @@ is the default.
 .. code-block:: python
 
     analysis.plot(enb.analysis.Histogram("bpp", group_by="codec", weight_by="instrument"))
-    ScalarNumericAnalyzer().get_df(df, ["bpp"], group_by="codec", weight_by="instrument", weight_mode="group_means")
+    analysis.plot(enb.analysis.Histogram("bpp", group_by="codec", weight_by="instrument", weight_mode="group_means"))
 
 The weights are applied inside every group of ``group_by`` and in its "All" group, and in the cells and the "All" row,
 column and cell of |ScalarNumericJointAnalyzer| tables. The minimum, the maximum and the count are those of the rows;
@@ -1442,18 +1299,21 @@ If the default plot appearance does not suit you (axis limits, font size, color 
 Choosing a plot type
 ____________________
 
-You can change the type of plot by selecting one of the available |Analyzer| classes.
-See above for examples on all available classes.
+You can change the type of plot by selecting one of the plot classes (``Histogram``, ``MeanBars``, ``Boxplot``, ``Scatter``,
+``Line``, ...). See above for examples on all available classes. Each declaration draws one kind of plot; to see
+a column in several ways, declare several plots of it.
 
-Some analyzers provide several render modes. You can select one or more of them by
-passing the `selected_render_modes` argument to your `get_df` calls.
-By default, all render modes in an |Analyzer| are used.
+The plot classes are drawn by the analyzers of :mod:`enb.analysis`, which are also available directly. Some analyzers
+provide several render modes, which you can select by passing the `selected_render_modes` argument to
+the `get_df` call of the analyzer (by default, all the render modes of an |Analyzer| are used).
 
 Modifying your Analyzers
 ________________________
 
 The |Analyzer| classes themselves have several attributes that affect the way they
-produce plots. Some examples common to all |Analyzer| instances are as follows.
+produce plots. Most of them are also keywords of the plot declarations (e.g., ``show_grid=True`` or
+``legend_column_count=3``), and, as any other option, they can be set for a whole project in an ``enb.ini`` file.
+Some examples common to all |Analyzer| instances are as follows.
 
 .. code-block:: text
 
@@ -1541,8 +1401,8 @@ You can install a copy of the full configuration file and then modify it as need
 
         enb install enb.ini ./your_project_folder/
 
-Once an |Analyzer| has been instantiated, its attributes can be modified like any other object.
-Attribute values are independently read for each call to `get_df`.
+Once an |Analyzer| has been instantiated (when the analyzers are used directly), its attributes can be modified like any
+other object. Attribute values are independently read for each call to `get_df`.
 
 
 .. _column_hints:
@@ -1572,15 +1432,9 @@ As detailed in :doc:`basic_workflow`, these hints can be set when defining custo
         def set_average_duration_seconds(self, file_path, row):
             row[_column_name] = # ... your code here
 
-One can then pass the `column_to_properties` argument to an Analyzer's `get_df` method, e.g.,
-
-.. code-block:: python
-
-    mt = MyTable()
-    df = # ... e.g., mt.get_df(), see examples above
-    enb.analysis.ScalarNumericAnalyzer().get_df(
-        full_df=df,
-        column_to_properties=mt.column_to_properties)
+The plots declared on an :class:`enb.Analysis` of a table use the |ColumnProperties| of its columns automatically (those
+of an |Experiment| include the columns of its dataset table). When a dataframe comes from elsewhere, give the
+labels with the `x_label` and `y_label` options of the plot.
 
 See :meth:`enb.tables.ColumnProperties.__init__` for full details on all available attributes.
 
@@ -1592,9 +1446,8 @@ See :meth:`enb.tables.ColumnProperties.__init__` for full details on all availab
 
          mt.column_properties["average_duration_seconds"].plot_max = 30
 
-
-    * You can create your own dictionary indexed by column name, containing |ColumnProperties| instances,
-      and then pass it to `get_df`, e.g.,:
+    * When the analyzers are used directly, the `column_to_properties` argument of their `get_df` method takes a dictionary
+      indexed by column name, containing |ColumnProperties| instances, e.g.,:
 
       .. code-block:: python
 
@@ -1603,63 +1456,32 @@ See :meth:`enb.tables.ColumnProperties.__init__` for full details on all availab
             column_to_properties=dict(average_duration_seconds=enb.tables.ColumnProperties(
                 plot_min=0, plot_max=30, label=r"$\Gamma$ routine execution time (seconds)")))
 
-
-
-    * |Experiment| subclasses also offer the `joined_column_to_properties` property, which
-       contains the columns defined in that experiment, and in the |Table| subclass employed
-       for the dataset (see :doc:`experiments` for more information about experiments), e.g.:
-
-      .. code-block:: python
-
-            # Initialize and run experiment
-            exp = MyExperimentClass()
-            df = exp.get_df()
-
-            # Analyze results
-            scalar_columns = ["column_A", "column_B"]
-            scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
-            scalar_analyzer.get_df(
-                full_df=df,  target_columns=scalar_columns,
-                group_by="task_label",  selected_render_modes={"histogram"},
-
-                # Experiments offer the `joined_column_to_properties` property
-                column_to_properties=exp.joined_column_to_properties,
-            )
+      The `column_to_properties` property of a |Table| (and the `joined_column_to_properties` of an |Experiment|, which
+      contains the columns defined in that experiment, and in the |Table| subclass employed
+      for the dataset, see :doc:`experiments`) holds those of its columns.
 
 .. _kwargs:
 
-Setting `**render_kwargs` when calling `Analyzer.get_df`
-________________________________________________________
+Setting rendering options
+_________________________
 
-The `get_df` method of all |Analyzer| subclasses accept a `**render_kwargs` parameter.
+Any other keyword of a plot declaration (or of the `get_df` method of an analyzer, which accepts a `**render_kwargs`
+parameter) is a rendering option of the plot.
 
-.. note:: Values passed in this parameter overwrite those defined in `column_properties`.
+.. note:: Values passed in this way overwrite those defined in |ColumnProperties|.
 
-You can add one or more `key=value` arguments to the `get_df` call, as shown in the following example.
+The plot of the dictionaries in the script above uses some, as shown in the following lines:
 
-.. code-block:: python
-
-    numeric_dict_analyzer = enb.analysis.DictNumericAnalyzer()
-    hevc_df = pd.read_csv("./input_csv/hevc_frame_prediction.csv")
-    numeric_dict_analyzer.secondary_alpha = 0
-    analysis_df = numeric_dict_analyzer.get_df(
-        full_df=hevc_df,
-        target_columns=["mode_count"],
-        group_by="block_size",
-        column_to_properties=column_to_properties,
-        group_name_order=sorted(hevc_df["block_size"].unique()),
-
-        # Rendering options
-        x_tick_label_angle=90,
-        fig_width=7.5,
-        fig_height=5,
-        global_y_label_pos=-0.01)
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: hevc.plot(
+   :end-before: ## Numbers in an x-y space
 
 Here, the labels of the x ticks are rotated 90 degrees, the figure dimensions are changed, and the global y
 axis label is moved to account for very long y-axis labels.
 
 Please refer to :meth:`enb.analysis.render_plds_by_group` for a list of all available parameters.
-Note that the `pds_by_group_name` parameter and others are automatically set by your choice of |Analyzer| subclass.
+Note that the `pds_by_group_name` parameter and others are automatically set by your choice of plot.
 
 .. _styles:
 
@@ -1670,29 +1492,18 @@ The `enb` library employs `matplotlib` for plotting.
 Matplotlib's `styling features <https://matplotlib.org/stable/tutorials/introductory/customizing.html>`_
 are available in two ways:
 
-1. You can set the `style_list` attribute of your |Analyzer| subclass (default value or instance attribute).
+1. You can pass the `style` argument of the :class:`enb.Analysis`, which is the style (or the list of them) of all its plots.
+   The analysis is created with a dataframe or with a table, e.g., ``enb.Analysis(experiment, style="ieee")``.
 
-2. You can pass the `style_list` argument to the call to `get_df` of your |Analyzer| subclass.
+2. When the analyzers are used directly, you can set the `style_list` attribute of your |Analyzer| subclass (default
+   value or instance attribute), or pass the `style_list` argument to the call to `get_df` of your |Analyzer| subclass.
 
-For instance, to set Matlplotlib's dark style, the following code can be used:
+For instance, to set Matlplotlib's dark style, and a composition of two styles, the following code (the last part of the
+script above) can be used:
 
-.. code-block:: python
-
-    ## Option 1: modify analyzer instance
-    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
-    scalar_analyzer.style_list = ["dark_background"]
-    analysis_df = scalar_analyzer.get_df(
-        full_df=iris_df, target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
-        output_plot_dir=os.path.join(options.plot_dir, "scalar_numeric_dark", "instance"),
-        group_by="class")
-
-    ## Option 2: use get_df's **kwargs
-    scalar_analyzer = enb.analysis.ScalarNumericAnalyzer()
-    analysis_df = scalar_analyzer.get_df(
-        full_df=iris_df, target_columns=["sepal_length", "sepal_width", "petal_length", "petal_width"],
-        output_plot_dir=os.path.join(options.plot_dir, "scalar_numeric_dark", "kwargs"),
-        group_by="class",
-        style_list=["dark_background"])
+.. literalinclude:: ../../enb/plugins/template_analysis_gallery_example/generate_gallery.py.enbt
+   :language: python
+   :start-at: ## Styles
 
 The same plot in six very different styles (use the arrows; the code that makes them is ``doc/style_gallery_example.py``):
 
@@ -1707,7 +1518,7 @@ The same plot in six very different styles (use the arrows; the code that makes 
      <figure class="enb-gallery-item"><div class="enb-gallery-title">grayscale: for black and white print</div><img src="_static/style_gallery/grayscale.png" alt="The plot in the grayscale style"></figure>
    </div>
 
-Each element in `style_list` (in declarative scripts, ``style="ieee"`` or a list of them) must be one of the following:
+Each element of the style (``style="ieee"`` or a list of them; `style_list` in the analyzers) must be one of the following:
 
 * The name of a style. The most useful ones (`enb show styles` or ``enb.analysis.get_available_styles()`` lists all the
   ones of your machine):

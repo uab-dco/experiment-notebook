@@ -3,86 +3,92 @@
 A complete experiment in a few lines
 ====================================
 
-Compress 60 images with five codecs, add a column of our own, and plot the results. Everything below is real: the
-code is what ran, the terminal capture is its execution, and the figures are what `enb` wrote.
+Compress 60 images with five codecs, add a column of our own, and plot the results. An experiment is *declared*:
+you say what the dataset, the tasks, the experiment and the plots are, and `enb` runs it, in parallel and storing every
+result, and draws the plots. There is no loop to write, and no file to read or write by hand. Everything below is
+real: the code is what ran, the terminal capture is its execution, and the figures are what `enb` wrote.
 
-The experiment
---------------
+The whole script
+----------------
 
-Each codec is run on each image; times, sizes, ratios and distortion are columns of the table, computed in parallel
-and stored, so that running it again only computes what is new. The method ``column_space_saving_percent`` is a column
-of our own.
+This is one file, ``s0_showcase.py``, with the four parts that all `enb` experiments have:
 
-.. code-block:: python
+.. literalinclude:: ../showcase_example.py
+   :language: python
+   :start-at: import enb
 
-   import enb
-   from plugins import LZ77Huffman, LZMA, BZIP2   # installed with: enb install zip .
+Run it with ``enb run``, in a container:
 
-   class MyExperiment(enb.compression.LosslessCompressionExperiment):
-       def column_space_saving_percent(self, sample, row):
-           return 100 * (1 - 1 / row["compression_ratio_dr"])
-
-   codecs = [LZ77Huffman(), BZIP2()] + [LZMA(compression_level=l) for l in (1, 5, 9)]
-   df = MyExperiment(codecs=codecs).get_df()
-
-.. image:: _static/frontpage/gallery/compression.gif
+.. image:: _static/showcase/showcase.gif
    :align: center
    :alt: Terminal capture of the run
 
-Plots
------
+Each codec is run on each image; times, sizes, ratios and distortion are columns of the table, computed in parallel and
+stored, so that running it again only computes what is new. The four parts are explained next.
 
-One call per figure. They are drawn in parallel, in the style you choose, as PNG and PDF.
+1. Dataset
+----------
+
+The input files: a folder, optionally split into named cohorts with globs (for example ``cohorts=dict(smooth="smooth/*.raw")``),
+which then can be used to group the plots.
+
+.. literalinclude:: ../showcase_example.py
+   :language: python
+   :start-at: # 1. Dataset
+   :end-before: # 2. Tasks
+
+2. Tasks
+--------
+
+What is applied to each file. A task is any object with parameters, here a codec; the zip plugin (``enb install zip .``)
+brings these three. Your own are a class with a ``compress`` method (see :doc:`defining_new_compressors`).
+
+.. literalinclude:: ../showcase_example.py
+   :language: python
+   :start-at: # 2. Tasks
+   :end-before: # 3. Experiment
+
+3. Experiment
+-------------
+
+Every task on every file. The columns of the table (``bpppc``, ``compression_time_seconds``, ...) come with the
+experiment, and the method ``column_space_saving_percent`` is a column of our own. Rows are computed in parallel and
+persisted.
+
+.. literalinclude:: ../showcase_example.py
+   :language: python
+   :start-at: # 3. Experiment
+   :end-before: # 4. Plots
+
+4. Plots
+--------
+
+Each plot is declared on the experiment, with the columns that it shows and how to group them. They are drawn in
+parallel when the stage ends, in the style you choose, as PNG and PDF. The tables and figures can also be referenced from
+reports, slides and papers (:doc:`reports`), so the numbers are never copied by hand.
+
+.. literalinclude:: ../showcase_example.py
+   :language: python
+   :start-at: # 4. Plots
 
 Rate against time, one color per codec:
 
-.. code-block:: python
-
-   analyzer = enb.analysis.TwoNumericAnalyzer()
-   analyzer.show_individual_samples = False
-   analyzer.get_df(
-       full_df=df, target_columns=[("bpppc", "compression_time_seconds")],
-       group_by="task_label", legend_column_count=3,
-       selected_render_modes="scatter")
-
-.. image:: _static/frontpage/gallery/scatter.png
+.. image:: _static/showcase/scatter.png
    :align: center
 
 Boxplots, with the individual samples:
 
-.. code-block:: python
-
-   analyzer = enb.analysis.ScalarNumericAnalyzer()
-   analyzer.show_individual_samples = True
-   analyzer.get_df(
-       full_df=df, target_columns=["space_saving_percent"],
-       group_by="task_label", selected_render_modes="boxplot")
-
-.. image:: _static/frontpage/gallery/boxplot.png
+.. image:: _static/showcase/boxplot.png
    :align: center
 
 Each codec against a baseline:
 
-.. code-block:: python
-
-   analyzer = enb.analysis.TwoNumericAnalyzer()
-   analyzer.average_identical_x = True
-   analyzer.get_df(
-       full_df=df, target_columns=[("size_bytes", "bpppc")], group_by="task_label",
-       reference_group="LZMA level 5", selected_render_modes="line")
-
-.. image:: _static/frontpage/gallery/baseline.png
+.. image:: _static/showcase/baseline.png
    :align: center
 
 Mean of a column for each group:
 
-.. code-block:: python
-
-   enb.analysis.ScalarNumericAnalyzer().get_df(
-       full_df=df, target_columns=["bpppc"], group_by="task_label",
-       selected_render_modes="hbar")
-
-.. image:: _static/frontpage/gallery/hbar.png
+.. image:: _static/showcase/bars.png
    :align: center
 
 Next steps

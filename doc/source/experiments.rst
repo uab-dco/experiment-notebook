@@ -16,68 +16,49 @@ to run different algorithms, or the same algorithm with different parameters,
 for a fixed test corpus. For this purpose, |enb| provides the |Experiment|
 and |ExperimentTask| classes.
 
-For this example, we have a `data/urls/` folder containing `.txt` files, each one
+For this example, we have a `data/ips/` folder containing `.txt` files, each one
 with a single line that is an IP address in plain text. We want to check whether
 certain ports are open in any of these IP addresses.
-
-Let's see the steps to create this experiment.
-You can look at the sources in that link, or install a self-contained version into a new `ee` folder with:
+You can look at the
+`sources <https://github.com/uab-dco/experiment-notebook/tree/dev/enb/plugins/template_port_experiment_example>`_,
+or install a self-contained version into a new `ee` folder with:
 
 .. code-block:: bash
 
    enb install port-experiment-example ee
 
-The two |Table| s of an Experiment
------------------------------------
+The whole port script
+---------------------
 
-The |Experiment| class combines two |Table| s:
+The example is one file with the four parts that all `enb` experiments have. It is *declared*: you say what the dataset,
+the tasks, the experiment and the plots are, and `enb` runs it (in parallel, storing every result) and draws the plots when
+the script ends. There is no loop, no `main` and no call to `get_df()`.
 
-    - One table contains information about your dataset.
-      The `dataset_info_table` attribute is set to an |Table| instance upon instantiation of
-      the |Experiment|. The instance is typically an :class:`enb.datasets.FilePropertiesTable`
-      subclass, depending on the |Experiment| subclass itself. In other words, different
-      experiments may retrieve different aspects from the test corpus files, as needed
-      for the experiment.
+.. literalinclude:: ../../enb/plugins/template_port_experiment_example/experiment_example.py
+   :language: python
+   :start-at: import socket
 
-    - **Experiment is a subclass of Table**.
-      This means that experiment results are retrieved with the instance's `get_df` method.
-      Furthermore, it means you can define as many data columns as you require.
-      Nothing prevents you from inheriting from other |Experiment| subclasses to complete
-      the set of defined columns.
+Run it with ``python experiment_example.py`` (or with ``enb run``, see :doc:`running_stages`). The figures and the tables
+behind them are written in ``output/experiment_example/``. The four parts are explained next.
 
-The number of rows of the dataframe returned by an |Experiment|'s `get_df` method
-depends on the |ExperimentTask| s used in it. The following figure illustrates how experiments
-are structured.
+1. Dataset: the IP files
+------------------------
 
-.. figure:: img/experiment_diagram.png
-    :width: 100%
-    :alt: Experiment diagram
-    :align: center
+.. literalinclude:: ../../enb/plugins/template_port_experiment_example/experiment_example.py
+   :language: python
+   :start-at: # 1. Dataset
+   :end-before: # 2. Tasks
 
-For our experiment, we will use a set of `.txt` files, each containing an IP address.
-We can start defining our experiment class
+Since all of our samples are in `data/ips`, we can simply tell |enb| where our data folder is, and it will recursively
+find all the files in it. It can be split in cohorts as explained in :doc:`basic_workflow`.
 
-.. code-block::python
+2. Tasks: the ports to check
+----------------------------
 
-    class PortExperiment(enb.Experiment):
-        dataset_files_extension = "txt"
-
-Since all of our samples are in `data/ips`, we can simply tell |enb|
-where our data folder is, and it will recursively find all files with
-the specified extension:
-
-.. code-block::python
-
-    enb.config.options.base_dataset_dir = "./data/ips"
-
-
-.. note::
-
-    Remember: |Experiment| classes inherit from |Table|. Check on the :doc:`basic_workflow` page
-    if you need some help with the |Table| class.
-
-Experiment tasks
-----------------
+.. literalinclude:: ../../enb/plugins/template_port_experiment_example/experiment_example.py
+   :language: python
+   :start-at: # 2. Tasks
+   :end-before: # 3. Experiment
 
 The |ExperimentTask| class can be extended or used directly to define the tasks
 that need to be performed for each input sample.
@@ -97,29 +78,8 @@ for a selection of parameters (ports). We can do this following these steps:
 2. Set up the `param_dict` attribute based on your needs.
 3. Define any number of methods for that task.
 
-The following code illustrates how to do this for our example:
-
-.. code-block::python
-
-    class CheckPort(enb.experiments.ExperimentTask):
-    """Experiment task that can perform a check based on
-    the selected port.
-    """
-
-    def __init__(self, port):
-        assert 0 <= port <= 65353
-        super().__init__(param_dict=dict(port=port))
-
-    def check_one_port(self, url_file_path):
-        """Check whether a given port for a given url in url_file_path is open.
-        Return True if and only if a socket could be open to that url:port.
-        """
-        with open(url_file_path, "r") as url_file:
-            url = url_file.readline().strip()
-        a_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        location = (url, self.param_dict['port'])
-        result_of_check = a_socket.connect_ex(location)
-        return result_of_check == 0
+The last line creates one task for each port. They all are part of the same experiment, so that |enb| can run them all in
+parallel and store all the results together.
 
 .. note::
 
@@ -127,8 +87,64 @@ The following code illustrates how to do this for our example:
     You can use your own input datasets and tasks, or reuse
     others created by the community.
 
+3. Experiment: whether each port is open
+----------------------------------------
+
+.. literalinclude:: ../../enb/plugins/template_port_experiment_example/experiment_example.py
+   :language: python
+   :start-at: # 3. Experiment
+   :end-before: # 4. Plots
+
+The experiment applies every task to every file. You can define as many columns in your |Experiment| class as you need,
+following the same basic idea as in :doc:`basic_workflow`. In our example, we define a single column (`port_open`), whose
+value is whatever is returned by our `CheckPort` tasks. The experiment is created with the dataset and the tasks
+(``dataset=data``, ``tasks=tasks``).
+
+.. note::
+
+    The `sample` that column functions and :meth:`enb.experiments.ExperimentTask.apply` receive is the tuple
+    `(file_path, task_name)` with attributes: `sample.file_path`, `sample.task_name`, `sample.task` (the task
+    object) and `sample.file` (the row of that file in the dataset table, e.g. `sample.file["size_bytes"]`).
+    The :meth:`enb.Experiment.index_to_path_task` transforms the index
+    of an experiment's row into a tuple `(path, task)` too, where `path` is the file path
+    of the row's dataset element, and `task` is the |ExperimentTask| instance
+    corresponding to that row.
+
+The two |Table| s of an Experiment
+__________________________________
+
+The |Experiment| class combines two |Table| s:
+
+    - One table contains information about your dataset.
+      The `dataset_info_table` attribute is set to an |Table| instance upon instantiation of
+      the |Experiment|. The instance is typically an :class:`enb.datasets.FilePropertiesTable`
+      subclass, depending on the |Experiment| subclass itself. In other words, different
+      experiments may retrieve different aspects from the test corpus files, as needed
+      for the experiment.
+
+    - **Experiment is a subclass of Table**.
+      This means that all the columns of a table work in an experiment, and that its results can be
+      retrieved as a dataframe with the instance's `get_df` method (not needed in a declared script).
+      Furthermore, it means you can define as many data columns as you require.
+      Nothing prevents you from inheriting from other |Experiment| subclasses to complete
+      the set of defined columns.
+
+The number of rows of the dataframe of an |Experiment|
+depends on the |ExperimentTask| s used in it. The following figure illustrates how experiments
+are structured.
+
+.. figure:: img/experiment_diagram.png
+    :width: 100%
+    :alt: Experiment diagram
+    :align: center
+
+.. note::
+
+    Remember: |Experiment| classes inherit from |Table|. Check on the :doc:`basic_workflow` page
+    if you need some help with the |Table| class.
+
 What rows are created? How are they indexed?
---------------------------------------------
+____________________________________________
 
 The |ExperimentTask| instances defined for an experiment, along with the dataset
 files used as input determine the rows to be computed.
@@ -153,74 +169,19 @@ given as objects or names), and ``get_df(fill=False, all=True)`` returns everyth
 
 .. code-block:: python
 
-    df = exp.get_df(files=["data/ips/ip1.txt"], tasks=["CheckPort__port=80"])
+    df = experiment.get_df(files=["data/ips/ip1.txt"], tasks=["CheckPort__port=80"])
 
+4. Plots: the share of open ports
+---------------------------------
 
-What columns are created?
--------------------------
+.. literalinclude:: ../../enb/plugins/template_port_experiment_example/experiment_example.py
+   :language: python
+   :start-at: # 4. Plots
 
-You can define as many columns in your |Experiment| class as you need.
-To do so, we follow the same basic idea as in :doc:`basic_workflow`.
-
-In our example, we can simply define a single column (`port_open`), whose value is
-set to whatever is returned by our `CheckPort` tasks::
-
-    class PortExperiment(enb.Experiment):
-        """Example experiment that checks whether certain ports are open.
-        """
-        dataset_files_extension = "txt"
-
-        def column_port_open(self, sample, row):
-            url_file_path, checkport_task = self.index_to_path_task(sample)
-            return checkport_task.check_one_port(url_file_path)
-
-
-.. note::
-
-    The :meth:`enb.Experiment.index_to_path_task` transforms the index
-    of an experiment's row into a tuple `(path, task)`, where `path` is the file path
-    of the row's dataset element, and `task` is the |ExperimentTask| instance
-    corresponding to that row.
-
-    The `sample` that column functions and :meth:`enb.experiments.ExperimentTask.apply` receive is the tuple
-    `(file_path, task_name)` with attributes: `sample.file_path`, `sample.task_name`, `sample.task` (the task
-    object) and `sample.file` (the row of that file in the dataset table, e.g. `sample.file["size_bytes"]`).
-
-Final steps
------------
-
-We are all set up to retrieve and analyze the results. In the following snippet,
-you can see the how to obtain the `result_df` dataframe and how to display
-messages for those ports found to be open::
-
-    if __name__ == '__main__':
-        # This is the list of inputs. Each one contains one IP in a single line.
-        enb.config.options.base_dataset_dir = "./data/ips"
-
-        # This is the list of tasks to be run
-        tasks = [CheckPort(port=p) for p in [53, 22, 80, 443, 8008]]
-
-        # Obtain the full table of results
-        exp = PortExperiment(tasks=tasks)
-        result_df = exp.get_df()
-
-        # Display a list of observed open ports
-        open_port_df = result_df[result_df["port_open"]]
-        for url_file_path, url_df in open_port_df.groupby("file_path"):
-            print(f"Found open ports in {open(url_file_path, 'r').read().strip()}:\n - ", end="")
-            print("\n - ".join(str(d['port']) for d in url_df["param_dict"]))
-
-An example output could be as follows:
-
-.. code-block:: text
-
-    Found open ports in 192.168.1.1:
-     - 443
-     - 53
-     - 80
-    Found open ports in 192.168.1.2:
-     - 80
-
+The `port_open` column holds true or false, so :class:`enb.analysis.MeanBars` shows the share of IP addresses that have each
+port open, one bar per task (`task_label`), and :class:`enb.analysis.JointTable` writes a table (CSV and LaTeX) with the
+share for each file and task. Both are written, with the table behind the figure, in ``output/experiment_example/``
+when the script ends. The :doc:`analyzing_data` page describes all the plots.
 
 Saving results: chunks and `save_period`
 -----------------------------------------

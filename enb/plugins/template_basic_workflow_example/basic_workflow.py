@@ -1,12 +1,22 @@
 #!/usr/bin/env python3
 """Example showing the basic workflow of the ``enb`` library in a simple Table subclass.
+
+The page basic_workflow.rst of the documentation shows this file.
 """
 __author__ = "Miguel Hernández-Cabronero"
 __since__ = "2020/09/13"
 
 import enb
 
+# 1. Dataset: the input files
+# Each sample is the text of a Wikipedia article: all the files below the folder.
+data = enb.Dataset("data/wiki")
 
+# 2. Tasks: what is applied to each file
+# None: this table has no parameters to compare, each file is one row.
+
+# 3. Experiment: every task on every file, plus (optionally) columns of our own
+# A plain table: one row per file, and one column per method.
 class WikiTable(enb.Table):
     # Methods that start with column_ are automatically recognized as such.
     # They just need to return the intended value.
@@ -27,17 +37,10 @@ class WikiTable(enb.Table):
             row["status"] = "dead" if "death_place" in contents.lower() else "alive"
 
 
-# Step 1: the samples (all the files below the folder)
-data = enb.Dataset("data/wiki")
-
-# Step 2: the table, computed for those samples
 table = WikiTable(dataset=data)
-result_df = table.get_df()
 
-# Show part of the returned table for the documentation.
-print(result_df[["index", "line_count"]])
-
-# Step 3: the plots (enb draws them when the script ends)
+# 4. Plots: declared, and drawn when the stage ends
+# Each plot is written, with the table behind it, under output/<name of this script>/.
 analysis = enb.Analysis(table)
 analysis.plot(enb.analysis.Histogram("line_count"))
 analysis.plot(enb.analysis.Histogram("word_count", group_by="status", show_global=False))
